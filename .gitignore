@@ -1,0 +1,9 @@
+node_modules/
+*.log
+.env
+.env.*
+*.key
+*.db
+*.db-*
+data/
+

@@ -1,0 +1,81 @@
+:root{color-scheme:light;color:#29473c;background:#faf5e8;font:16px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif;--ink:#29473c;--green:#286550;--mint:#e5eee2;--cream:#fffdf5;--line:#ded5bc;--shadow:#55482422}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:radial-gradient(#c0ab7b45 .8px,transparent .8px) 0 0/18px 18px}
+button,input,select{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #b05b26;outline-offset:3px}
+button:disabled{cursor:default;opacity:.5}
+button{min-height:42px;border:1px solid transparent;border-radius:12px;padding:8px 15px;font-weight:700}
+.primary{background:var(--green);color:#fff}
+.primary:not(:disabled):hover{background:#1f513e}
+.quiet{background:var(--mint);color:var(--ink)}
+.quiet:not(:disabled):hover{background:#d6e6d4}
+.topbar{background:#fffaf0;border-bottom:1px solid var(--line)}
+.topbar-inner{width:min(94%,1220px);min-height:65px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 0}
+.brand{display:flex;align-items:center;gap:9px;font-size:20px}
+.brand span{background:#dcebdc;color:#286550;border-radius:13px;width:34px;height:34px;display:grid;place-items:center}
+.account{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.account span{margin-right:6px;font-size:14px}
+.account button{font-size:14px;min-height:35px}
+.login-card{width:min(92%,900px);margin:clamp(30px,8vh,95px) auto;display:grid;grid-template-columns:1.06fr 1fr;border:1px solid var(--line);border-radius:28px;padding:14px;background:var(--cream);box-shadow:0 12px 35px var(--shadow);overflow:hidden}
+.login-card img{width:100%;height:100%;object-fit:cover;border-radius:18px}
+.login-card form{padding:clamp(18px,4vw,60px);display:grid;align-content:center;gap:8px}
+h1,p{margin:0}
+.login-card h1,.reader-heading h1{font-family:KaiTi,STKaiti,serif}
+.login-card h1{font-size:clamp(30px,4vw,50px)}
+.login-card p{color:#516358;margin-bottom:14px}
+.login-card label{font-weight:700}
+.login-card input,.jump-label select{border:1px solid var(--line);border-radius:10px;background:#fff;min-width:0;padding:10px 12px}
+.login-card input{margin-bottom:7px}
+.login-card .primary{margin-top:9px}
+.login-card .error{margin:0;color:#a3321c}
+.reading-room{width:min(96%,1150px);margin:20px auto 28px}
+.reader-heading{display:flex;justify-content:space-between;align-items:center;gap:15px;margin:0 auto 12px;width:min(100%,1020px)}
+.reader-heading h1{font-size:clamp(24px,4vw,40px);overflow-wrap:anywhere}
+.jump-label{white-space:nowrap;font-size:14px;display:flex;align-items:center;gap:7px}
+.jump-label select{padding:5px 10px}
+.book-stage{display:grid;grid-template-columns:42px minmax(0,1fr) 42px;align-items:center;gap:10px}
+.page-arrow{border:1px solid var(--line);background:var(--cream);border-radius:50%;padding:0;width:42px;height:42px;font-size:28px;line-height:1}
+.book{height:min(68vh,53vw,560px);min-height:250px;margin:auto;position:relative;display:flex;justify-content:center;perspective:1500px;touch-action:pan-y;width:100%}
+.spread{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(100%,1120px);height:100%;border-radius:14px;box-shadow:0 12px 29px var(--shadow);overflow:hidden;background:#f2e8ce}
+.spread.single{grid-template-columns:minmax(0,1fr);width:min(100%,560px);border-radius:16px;margin:auto}
+.leaf{position:relative;overflow:hidden;isolation:isolate;background:#fff9e9;min-width:0;display:grid;place-items:center;padding:0;border:0;border-radius:0;cursor:pointer;text-align:left}
+.spread.double .leaf:first-child{border-right:1px solid #c2a87d88}
+.leaf:focus-visible{outline-offset:-4px}
+.leaf.selected::after{position:absolute;inset:0;border:2px solid #44816b;box-shadow:inset 0 0 0 1px #ffffff99;border-radius:inherit;content:"";pointer-events:none}
+.leaf img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+.leaf-text{position:relative;padding:26px;text-align:center;color:#57432d;font:clamp(16px,2.15vw,30px)/1.5 KaiTi,STKaiti,serif;white-space:pre-wrap;overflow-wrap:anywhere;max-height:100%;overflow:auto}
+.leaf-text small{display:block;font:14px/1.5 "Microsoft YaHei UI",sans-serif;color:#55665b}
+.leaf-number{position:absolute;bottom:8px;right:10px;background:#fffceddf;color:#2c4a40;padding:3px 9px;border-radius:20px;font-size:12px;pointer-events:none}
+.sheet-turn{position:absolute;top:0;height:100%;width:50%;pointer-events:none;z-index:2;overflow:hidden;backface-visibility:hidden;box-shadow:0 0 20px #3b302440;border-radius:7px}
+.sheet-turn .leaf{display:grid;width:100%;height:100%;border:0;opacity:1}
+.sheet-turn.forward{right:0;transform-origin:left center;animation:fold-forward .44s ease-in-out both}
+.sheet-turn.backward{left:0;transform-origin:right center;animation:fold-backward .44s ease-in-out both}
+.sheet-turn.single{width:min(100%,560px);left:50%;right:auto;translate:-50% 0}
+@keyframes fold-forward{from{transform:rotateY(0);opacity:.98}to{transform:rotateY(-119deg) skewY(2deg);opacity:0}}
+@keyframes fold-backward{from{transform:rotateY(0);opacity:.98}to{transform:rotateY(119deg) skewY(-2deg);opacity:0}}
+.reader-controls,.draft-panel{width:min(94%,1020px);margin:15px auto 0;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.reader-controls{padding:10px;border:1px solid var(--line);border-radius:16px;background:var(--cream)}
+.page-location{display:flex;flex-direction:column;padding:0 12px 0 5px;margin-right:auto}
+.page-location span,.notice{font-size:14px;color:#516358}
+.draft-panel{background:var(--mint);padding:10px 14px;border-radius:14px;justify-content:space-between}
+.draft-panel div{display:flex;gap:7px}
+.notice{width:min(92%,1000px);margin:9px auto;min-height:22px}
+#transcript{width:min(94%,1020px);margin:10px auto}
+#transcript summary{cursor:pointer;font-size:14px;color:#516358}
+#transcript p{white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 0}
+#record.recording{background:#a83b32}
+@media(max-width:720px){
+ .login-card{display:block;margin:24px auto}
+ .login-card img{max-height:210px;display:block;object-position:center 55%}
+ .login-card form{padding:22px}
+ .reader-heading{width:95%}
+ .book-stage{grid-template-columns:29px minmax(0,1fr) 29px;gap:3px}
+ .page-arrow{width:29px;height:34px;min-height:34px;font-size:23px}
+ .book{height:min(92vw,60vh);min-height:210px}
+ .leaf-text{font-size:19px;padding:15px}
+ .reader-controls{gap:5px}
+ .reader-controls button,.draft-panel button{font-size:14px;padding:6px 10px}
+}
+@media(prefers-reduced-motion:reduce){.sheet-turn{animation:none}}

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf5e8">
+  <title>芽芽有声绘本</title>
+  <link rel="stylesheet" href="/reader.css">
+  <script src="/reader.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <strong class="brand"><span aria-hidden="true">✦</span>芽芽有声绘本</strong>
+      <div class="account" id="account" hidden>
+        <span id="student-name"></span>
+        <button id="mute" class="quiet" type="button" aria-pressed="false">静音</button>
+        <button id="logout" class="quiet" type="button">退出</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="login-card" id="login-pane">
+      <img src="/cover2.png" alt="小动物们一起看绘本">
+      <form id="login">
+        <h1>我的有声绘本</h1>
+        <p>用老师给你的学生账号打开自己的绘本。</p>
+        <label for="login-name">学生账号</label>
+        <input id="login-name" name="login" autocomplete="username" required maxlength="24">
+        <label for="login-password">密码</label>
+        <input id="login-password" type="password" name="password" autocomplete="current-password" required maxlength="128">
+        <button type="submit" class="primary">打开我的绘本</button>
+        <p id="login-error" class="error" role="alert"></p>
+      </form>
+    </section>
+    <section class="reading-room" id="reading-pane" hidden>
+      <div class="reader-heading">
+        <h1 id="book-title"></h1>
+        <label class="jump-label" for="page-jump">跳到
+          <select id="page-jump" aria-label="跳到书页"></select>
+        </label>
+      </div>
+      <div class="book-stage">
+        <button class="page-arrow" id="previous" type="button" aria-label="上一页">‹</button>
+        <div class="book" id="book" aria-label="绘本书页"></div>
+        <button class="page-arrow" id="next" type="button" aria-label="下一页">›</button>
+      </div>
+      <div class="reader-controls">
+        <div class="page-location"><strong id="page-name"></strong><span id="page-position"></span></div>
+        <button id="open-cover" class="primary" type="button">翻开绘本</button>
+        <button id="play" class="quiet" type="button">播放朗读</button>
+        <button id="record" class="primary" type="button">录音</button>
+      </div>
+      <section id="draft-panel" class="draft-panel" aria-label="试听录音" hidden>
+        <span>这一页的新录音还没保存。</span>
+        <div>
+          <button id="preview" class="quiet" type="button">试听</button>
+          <button id="save" class="primary" type="button">保存录音</button>
+        </div>
+      </section>
+      <details id="transcript" hidden><summary>本页文字</summary><p id="page-text"></p></details>
+      <p id="reader-status" class="notice" role="status"></p>
+    </section>
+  </main>
+  <audio id="narration" preload="auto"></audio>
+  <!-- Paper sound excerpt: Cori Samuel, Old book.ogg, public domain. https://commons.wikimedia.org/wiki/File:Old_book.ogg -->
+  <audio id="paper" src="/page-turn.mp3" preload="auto"></audio>
+</body>
+</html>
