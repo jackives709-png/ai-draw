@@ -1,4 +1,4 @@
-param([ValidateSet('student','reader','teacher')][string]$Portal = 'student')
+﻿param([ValidateSet('student','reader','teacher')][string]$Portal = 'student', [switch]$RequireLogin)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path (Get-Location).Path 'classroom'
 $node = (Get-Command node.exe -ErrorAction Stop).Source
@@ -9,11 +9,12 @@ $env:OPEN_CLASS = '0'
 $env:CLASS_HOST = '127.0.0.1'
 $env:CLASS_DATA = 'data'
 $env:CLASS_USE_LESSON_KEY = '0'
+$env:CLASS_LOCAL_PREVIEW = if ($RequireLogin) { '0' } else { '1' }
 $base = 'http://127.0.0.1:8791'
 function Test-Ready {
   try {
     $info = Invoke-RestMethod -Uri "$base/$Portal/info" -Method Post -Body '{}' -ContentType 'application/json' -TimeoutSec 2
-    return ($info.portal -eq $Portal -and $info.version -eq 10)
+    return ($info.portal -eq $Portal -and $info.version -eq 23)
   } catch { return $false }
 }
 if (!(Test-Ready)) {

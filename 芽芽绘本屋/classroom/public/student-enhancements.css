@@ -1,0 +1,21 @@
+/* Student reliability and stage-aware guidance; no additional permanent toolbar. */
+#student-notices:empty,#student-notices > [hidden],.book-next-missing[hidden],[data-page-check][hidden]{display:none!important}
+#student-notices:not(:has(> :not([hidden]))){display:none}
+#student-notices{display:grid;gap:8px;margin:0 0 12px}
+#draft-status,#student-feedback,#student-resubmit{border:1px solid #bdd5ed;background:#edf5fc;color:#124778;border-radius:10px;min-height:42px;display:flex;align-items:center;gap:10px;padding:8px 12px;justify-content:space-between;font-size:14px;line-height:1.5}
+#draft-status.draft-warning{background:#fff4dd;border-color:#dfbd75;color:#744a00}
+#draft-status button,#student-feedback button{min-height:36px;flex:none}
+#student-feedback>div{display:grid;gap:4px;min-width:0}
+#student-feedback>div>span{white-space:pre-wrap;overflow-wrap:anywhere}
+#student-resubmit{min-height:34px;background:#f8f9fb;justify-content:flex-start}
+.book-next-missing{margin-top:5px;min-height:34px;padding:4px 8px;font-size:12px;color:#12578f;width:100%;text-align:center}
+#book-action-hint,#step-action-hint{display:block;line-height:1.5;font-size:12px;color:#4e637a;margin:0 0 5px;min-height:18px}
+#book-action-hint.generation-failure,#step-action-hint.generation-failure{color:#923c22;background:#fff2eb;border-radius:6px;padding:7px}
+.book-submit-area>button.green{background:#0a4f8b;color:#fff;border-color:#0a4f8b}
+.draft-conflict-item{border:1px solid #dbe3ea;border-radius:10px;margin:12px 0;padding:12px}
+.draft-conflict-item pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#f6f8fa;border-radius:8px;padding:10px;max-height:180px;overflow:auto}
+.voice-listening{outline:2px solid #f0a42f;opacity:.85}
+@media(max-width:760px){#student-notices{margin-bottom:8px}#draft-status,#student-feedback{align-items:flex-start;flex-wrap:wrap}#draft-status button,#student-feedback button{min-height:44px}}
+
+/* Compact notifications on desktop without obscuring primary workbench controls. */
+@media(min-width:761px){#student-notices{gap:6px;margin-bottom:8px}#student-feedback>div{display:flex;align-items:baseline;gap:8px}#student-feedback>div>strong,#student-feedback>div>b{white-space:nowrap;flex:none}#student-feedback>div>span{min-width:0}#draft-status,#student-feedback{min-height:42px;padding:5px 10px}}

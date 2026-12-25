@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#faf5e8">
-  <title>芽芽有声绘本</title>
-  <link rel="stylesheet" href="/reader.css">
+  <meta name="theme-color" content="#0A4F8B">
+  <title>小小星球 · 有声绘本</title>
+  <link rel="stylesheet" href="/reader.css"><link rel="stylesheet" href="/brand.css">
   <script src="/reader.js" defer></script>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <strong class="brand"><span aria-hidden="true">✦</span>芽芽有声绘本</strong>
+      <strong class="brand"><svg width="36" height="36" viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="22" cy="24" r="13" stroke="white" stroke-width="3"/><ellipse cx="22" cy="24" rx="21" ry="7.6" transform="rotate(-32 22 24)" stroke="white" stroke-width="3.2" stroke-linecap="round"/><path d="M40 3l1.8 4.5 4.7.3-3.6 3.2 1 4.6-4-2.5-4 2.5 1.1-4.6-3.6-3.2 4.7-.3L40 3Z" fill="#EEB43B"/></svg>小小星球 · 有声绘本</strong>
       <div class="account" id="account" hidden>
         <span id="student-name"></span>
         <button id="mute" class="quiet" type="button" aria-pressed="false">静音</button>
@@ -36,9 +36,16 @@
     <section class="reading-room" id="reading-pane" hidden>
       <div class="reader-heading">
         <h1 id="book-title"></h1>
-        <label class="jump-label" for="page-jump">跳到
-          <select id="page-jump" aria-label="跳到书页"></select>
-        </label>
+        <div class="reader-heading-tools">
+          <label class="jump-label" for="page-jump">跳到
+            <select id="page-jump" aria-label="跳到书页"></select>
+          </label>
+          <div class="reader-mode-group" role="group" aria-label="阅读和录音模式">
+            <button id="reading-mode" type="button" class="quiet" aria-pressed="true">阅读模式</button>
+            <button id="recording-mode" type="button" class="quiet" aria-pressed="false">录音模式</button>
+          </div>
+          <button id="export-book" class="quiet" type="button">导出绘本</button>
+        </div>
       </div>
       <div class="book-stage">
         <button class="page-arrow" id="previous" type="button" aria-label="上一页">‹</button>
@@ -49,7 +56,7 @@
         <div class="page-location"><strong id="page-name"></strong><span id="page-position"></span></div>
         <button id="open-cover" class="primary" type="button">翻开绘本</button>
         <button id="play" class="quiet" type="button">播放朗读</button>
-        <button id="record" class="primary" type="button">录音</button>
+        <button id="record" class="primary" type="button" hidden>录音</button>
       </div>
       <section id="draft-panel" class="draft-panel" aria-label="试听录音" hidden>
         <span>这一页的新录音还没保存。</span>
@@ -62,6 +69,7 @@
       <p id="reader-status" class="notice" role="status"></p>
     </section>
   </main>
+  <section id="print-book" aria-label="绘本打印内容" hidden></section>
   <audio id="narration" preload="auto"></audio>
   <!-- Paper sound excerpt: Cori Samuel, Old book.ogg, public domain. https://commons.wikimedia.org/wiki/File:Old_book.ogg -->
   <audio id="paper" src="/page-turn.mp3" preload="auto"></audio>

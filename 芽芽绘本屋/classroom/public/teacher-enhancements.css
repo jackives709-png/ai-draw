@@ -1,0 +1,42 @@
+/* Teacher V23: compact actionable filters, honest work versions, one feedback surface. */
+.teacher-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+.teacher-filter{display:inline-flex;gap:7px;align-items:center;justify-content:center;min-height:36px;padding:7px 13px;background:#fff;border:1px solid #d2e0ea;border-radius:7px;color:var(--planet-blue);font-size:14px;font-weight:600;line-height:1.3}
+.teacher-filter b{font-size:12px;background:#edf3f8;border-radius:20px;padding:2px 7px;color:#315d83}
+.teacher-filter[aria-pressed=true]{background:var(--planet-blue);color:#fff;border-color:var(--planet-blue)}
+.teacher-filter[aria-pressed=true] b{background:#ffffff26;color:#fff}
+.teacher-filter-urgent:not([aria-pressed=true]){border-color:#eed0be;color:#a04e2c;background:#fff9f5}
+.teacher-filter-urgent:not([aria-pressed=true]) b{background:#ffede2;color:#a04e2c}
+.teacher-filter-empty{padding:25px 12px}
+.teacher-work-versions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start;margin:12px 0}
+.teacher-version{min-width:0;border:1px solid #d2e0ea;background:#fff;border-radius:10px;padding:14px}
+.teacher-version.formal{border-color:#c4d9cc}
+.teacher-version.draft{border-style:dashed;background:#f9fbfd}
+.teacher-version>.between h3{font-size:16px}
+.teacher-version>h3,.teacher-feedback-box h3{font-size:15px;margin:9px 0 5px}
+.teacher-version p{font-size:14px;overflow-wrap:anywhere}
+.teacher-version-time,.teacher-review-changed{font-size:12px;color:#6a7782;display:block;margin-top:5px}
+.teacher-version .detail-art{height:clamp(125px,25vh,220px);margin-top:10px}
+.teacher-version .ref-tile{width:56px}
+.teacher-version .reference-strip{flex-wrap:wrap}
+.teacher-empty-copy{font-size:14px;color:#75828d;line-height:1.6;padding:12px 0}
+.teacher-feedback-box{background:#f7fafc;border:1px solid #d2e0ea;border-radius:10px;padding:14px;margin-top:14px}
+.teacher-feedback-box h3{margin-top:0;font-size:16px}
+.teacher-feedback-box label{display:block;font-size:14px;font-weight:600;margin:9px 0 5px;color:#315d83}
+.teacher-feedback-box select,.teacher-feedback-box textarea{width:100%;box-sizing:border-box}
+.teacher-feedback-box textarea{display:block;min-height:80px;resize:vertical;font:inherit;font-size:14px;line-height:1.5}
+.teacher-feedback-footer{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:10px}
+.teacher-feedback-footer small{flex:1;min-width:0;color:#a04e2c;overflow-wrap:anywhere}
+.teacher-feedback-footer button{flex:none;min-height:40px}
+.teacher-feedback-last{border-left:3px solid #90b8d4;padding:6px 10px;background:#fff;border-radius:5px;margin:8px 0 12px}
+.teacher-feedback-last small{color:#6a7782;font-size:12px}
+.teacher-feedback-last p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;margin:3px 0}
+.review-card.review-unsubmitted{background:#f8fafc}
+.review-card .teacher-review-changed{color:#a04e2c;margin:6px 0}
+.teacher-book-top-actions{display:flex;gap:8px;align-items:center}
+.teacher-book-pagination{display:grid;grid-template-columns:auto minmax(120px,1fr) auto;align-items:center;gap:12px;margin-top:10px}
+.teacher-book-pagination label{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;white-space:nowrap}
+.teacher-book-pagination select{max-width:135px;min-width:0}
+dialog[data-kind="teacher-book"] .modal-page-visual{min-height:220px}
+@media(max-width:760px){.teacher-work-versions{grid-template-columns:1fr}.teacher-filter{min-height:40px;flex:1;padding:7px 9px}.teacher-filter b{padding:2px 5px}.teacher-book-pagination{gap:6px}.teacher-book-pagination label{flex-direction:column;gap:2px}}
+
+.teacher-feedback-box textarea{border:1px solid #c9d8e4;border-radius:8px;background:#fff;padding:10px 12px}.teacher-feedback-box textarea:focus-visible{outline:2px solid #307bb7;outline-offset:2px}

@@ -79,3 +79,75 @@ h1,p{margin:0}
  .reader-controls button,.draft-panel button{font-size:14px;padding:6px 10px}
 }
 @media(prefers-reduced-motion:reduce){.sheet-turn{animation:none}}
+
+.brand svg{display:block;flex:none;vertical-align:middle}.brand{display:flex;align-items:center;gap:8px}
+
+.leaf-composition{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr) minmax(22%,auto);background:#fff9eb;overflow:hidden;container-type:inline-size}
+.leaf-composition.layout-top{grid-template-rows:minmax(22%,auto) minmax(0,1fr)}
+.leaf-composition.layout-top .leaf-text{grid-row:1}.leaf-composition.layout-top .leaf-art{grid-row:2}
+.leaf-composition.layout-pure{grid-template-rows:1fr}
+.leaf-composition.layout-cover{grid-template-rows:minmax(28%,auto) minmax(0,1fr)}
+.leaf-composition.layout-cover .leaf-text{grid-row:1;font-weight:bold;font-size:clamp(19px,6cqw,36px)}.leaf-composition.layout-cover .leaf-art{grid-row:2}
+.leaf-composition .leaf-art{position:relative;min-height:0;overflow:hidden;background:#fff6e5}
+.leaf-composition .leaf-art img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+.leaf-composition .leaf-text{max-height:100%;padding:clamp(9px,3cqw,20px);display:grid;align-content:center;white-space:pre-wrap;overflow-wrap:anywhere;text-align:center;font:clamp(13px,4cqw,25px)/1.45 KaiTi,STKaiti,"Microsoft YaHei UI",serif;color:#4d4738}
+.leaf-composition .leaf-text small{font-size:clamp(10px,3cqw,16px);margin-top:3px}
+.leaf-composition.long-text{grid-template-rows:minmax(0,1fr) 35%}.leaf-composition.long-text.layout-top{grid-template-rows:35% minmax(0,1fr)}
+.leaf-composition.very-long{grid-template-rows:minmax(0,1fr) 44%}.leaf-composition.very-long.layout-top{grid-template-rows:44% minmax(0,1fr)}
+.leaf-composition.long-text .leaf-text{font-size:clamp(11px,3.25cqw,21px)}
+.leaf-composition.very-long .leaf-text{font-size:clamp(10px,2.8cqw,17px)}
+.leaf-composition.layout-pure{grid-template-rows:1fr}
+
+/* Reading-first mode: controls stay below the book; recording details are disclosed only on demand. */
+.reader-heading-tools{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.reader-heading-tools>button,.reader-mode-group button{font-size:13px;min-height:38px;padding:7px 10px;border-radius:7px;white-space:nowrap;color:var(--planet-blue,#0A4F8B);background:white;border:1px solid var(--planet-line,#d6e2eb)}
+.reader-mode-group{display:flex;align-items:stretch;gap:2px;padding:2px;background:#e6edf3;border-radius:9px}
+.reader-mode-group button{border-color:transparent;min-height:34px;background:transparent;position:relative}
+.reader-mode-group button[aria-pressed=true]{background:#fff;border-color:#c7d9e7;box-shadow:0 1px 3px #172b3c15}
+.reader-mode-group button[data-draft=true]::after{content:"";width:7px;height:7px;border-radius:50%;background:#d28b28;position:absolute;top:4px;right:4px}
+#reading-pane[data-mode=reading] .reader-controls{border:0;background:transparent;padding:2px 6px;margin-top:9px}
+#reading-pane[data-mode=reading] .page-location{flex-direction:row;align-items:center;gap:9px;padding:0}
+#reading-pane[data-mode=reading] .leaf.selected::after{border:0;box-shadow:none}
+#reading-pane[data-mode=recording] .reader-controls{border:1px solid var(--planet-line,#d6e2eb);background:#fff}
+#reading-pane[data-mode=recording] .reader-controls .page-location{margin-right:auto}
+body:has(#reading-pane[data-mode=reading]) .book{--reader-height:min(66vh,690px)}
+body:has(#reading-pane[data-mode=recording]) .book{--reader-height:min(55vh,600px)}
+#reading-pane[data-mode=reading] .leaf-number{background:transparent;font-size:12px;color:#6b7b8c}
+.reader-heading-tools button:focus-visible,#export-book:focus-visible{outline:3px solid #2d83bf;outline-offset:2px}
+@media(max-width:720px){
+ .reader-heading{align-items:flex-start;flex-direction:column;gap:7px}
+ .reader-heading-tools{justify-content:space-between;gap:5px;width:100%}
+ .reader-heading-tools .jump-label{font-size:12px}
+ .reader-heading-tools select{max-width:84px;padding:5px 4px}
+ .reader-heading-tools>button,.reader-mode-group button{font-size:11px;min-height:35px;padding:6px}
+ body:has(#reading-pane[data-mode=reading]) .book{--reader-height:min(56vh,500px)}
+ body:has(#reading-pane[data-mode=recording]) .book{--reader-height:min(47vh,450px)}
+}
+#print-book{display:none}
+@media print{
+ html:has(body.reader-print-ready),body.reader-print-ready{background:#fff!important;padding:0!important;margin:0!important;min-height:0!important;height:auto!important;width:auto!important}
+ body.reader-print-ready>.topbar,body.reader-print-ready>main,body.reader-print-ready>audio{display:none!important}
+ body.reader-print-ready #print-book{display:block!important;width:var(--print-w);margin:0;padding:0}
+ #print-book .print-sheet{position:relative;box-sizing:border-box;display:grid;grid-template-rows:minmax(0,1fr) minmax(22%,auto);width:var(--print-w);height:var(--print-h);max-height:var(--print-h);margin:0;padding:0;overflow:hidden;break-after:page;break-inside:avoid;page-break-after:always;page-break-inside:avoid;background:#fff9eb;color:#4d4738;print-color-adjust:exact;-webkit-print-color-adjust:exact;container-type:inline-size}
+ #print-book .print-sheet:last-child{break-after:auto;page-break-after:auto}
+ #print-book .print-art{position:relative;min-height:0;min-width:0;grid-row:1;background:#fff6e5}
+ #print-book .print-art img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;max-width:none;max-height:none}
+ #print-book .print-words{min-height:0;min-width:0;grid-row:2;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;padding:5mm 8mm;font:clamp(12pt,3.5cqw,23pt)/1.45 KaiTi,STKaiti,"Microsoft YaHei UI",serif}
+ #print-book .print-words p{margin:0}
+ #print-book .print-words.print-long{font-size:clamp(11pt,2.75cqw,17pt)}
+ #print-book .print-words.print-very-long{font-size:clamp(10pt,2.4cqw,15pt)}
+ #print-book .print-sheet:has(.print-long){grid-template-rows:minmax(0,1fr) 35%}
+ #print-book .print-sheet:has(.print-very-long){grid-template-rows:minmax(0,1fr) 44%}
+ #print-book .print-top{grid-template-rows:minmax(22%,auto) minmax(0,1fr)}
+ #print-book .print-top:has(.print-long){grid-template-rows:35% minmax(0,1fr)}
+ #print-book .print-top:has(.print-very-long){grid-template-rows:44% minmax(0,1fr)}
+ #print-book .print-top .print-words,#print-book .print-cover .print-words{grid-row:1}
+ #print-book .print-top .print-art,#print-book .print-cover .print-art{grid-row:2}
+ #print-book .print-cover{grid-template-rows:32% minmax(0,1fr)}
+ #print-book .print-cover h1{font:700 clamp(20pt,5.5cqw,35pt)/1.25 KaiTi,STKaiti,"Microsoft YaHei UI",serif;margin:0}
+ #print-book .print-cover .print-author{font:12pt/1.4 "Microsoft YaHei UI",sans-serif;color:#576572;margin:2mm 0 0}
+ #print-book .print-cover .print-words p:not(.print-author){font-size:12pt;margin-top:2mm}
+ #print-book .print-legacy,#print-book .print-pure,#print-book .print-text-only{grid-template-rows:minmax(0,1fr)}
+ #print-book .print-text-only .print-words{grid-row:1}
+}
+
