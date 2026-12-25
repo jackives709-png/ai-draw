@@ -1,5 +1,5 @@
 const {spawn}=require('node:child_process'),assert=require('node:assert/strict')
-const p=spawn(process.execPath,['server.mjs'],{cwd:__dirname,env:{...process.env,CLASS_DATA:require('fs').mkdtempSync(require('path').join(require('os').tmpdir(),'class-test-')),PORT:'0',OPEN_CLASS:'0',CLASS_USE_LESSON_KEY:'0',CLASS_LOCAL_PREVIEW:'0',IMAGE_API_KEY:'',IMAGE_KEY_FILE:''}})
+const p=spawn(process.execPath,['server.mjs'],{cwd:require('path').resolve(__dirname,'../backend'),env:{...process.env,CLASS_DATA:require('fs').mkdtempSync(require('path').join(require('os').tmpdir(),'class-test-')),PORT:'0',OPEN_CLASS:'0',CLASS_USE_LESSON_KEY:'0',CLASS_LOCAL_PREVIEW:'0',IMAGE_API_KEY:'',IMAGE_KEY_FILE:''}})
 p.stderr.pipe(process.stderr)
 ;(async()=>{
 const base=await new Promise(r=>p.stdout.once('data',d=>r(d.toString().trim())))
@@ -195,9 +195,32 @@ assert.equal((await recordingRequest(1,k2)).status,403)
 const otherReader=(await request('login',{...child,login:'room_student_1'},'','reader')).key
 assert.equal((await recordingRequest(1,otherReader)).status,404)
 assert.equal((await recordingRequest(3,readerKey,clip)).status,400)
+// Exhibition: same-class access, stable page IDs, and MP3 compatibility.
+const expoGet=(suffix,key)=>fetch(base+'reader/expo'+suffix,{headers:key?{Authorization:'Bearer '+key}:{}})
+const expoPeer=(await request('login',{...child,login:'room_student_2'},'','reader')).key
+assert.ok(expoPeer)
+assert.equal((await fetch(base+'expo/')).status,200)
+assert.equal((await expoGet('','')).status,401)
+const expoRoster=await (await expoGet('',expoPeer)).json()
+assert.equal(expoRoster.name,'周六上午班')
+assert.equal(expoRoster.planets.length,8)
+assert.ok(expoRoster.planets.every(p=>!('login' in p)&&!('state' in p)))
+const expoOwner=(await(await expoGet('',otherReader)).json()).me
+assert.equal((await expoGet('/book/'+expoOwner,expoPeer)).status,200)
+assert.equal((await expoGet('/book/'+expoOwner,readerKey)).status,404)
+const mp3=require('fs').readFileSync(require('path').join(__dirname,'../frontend','page-turn.mp3'))
+assert.equal((await recordingRequest(0,otherReader,mp3,'audio/mpeg')).status,200)
+const shared=await expoGet('/audio/'+expoOwner+'/0',expoPeer)
+assert.equal(shared.status,200)
+assert.equal(shared.headers.get('content-type'),'audio/mpeg')
+assert.deepEqual(Buffer.from(await shared.arrayBuffer()),mp3)
+assert.equal((await expoGet('/audio/'+expoOwner+'/0',readerKey)).status,404)
+assert.equal((await expoGet('/audio/'+expoOwner+'/1',expoPeer)).status,404)
+assert.equal((await expoGet('/art/1/1',expoPeer)).status,404)
+
 // New classroom steps: each one has independent examples, materials and student work.
 await request('lesson',{lesson:2},t)
-const materialData=require('fs').readFileSync(require('path').join(__dirname,'public','threerview.png')).toString('base64')
+const materialData=require('fs').readFileSync(require('path').join(__dirname,'../frontend','threerview.png')).toString('base64')
 const teacherMaterial=await request('upload-material',{label:'主角',data:materialData},t)
 assert.ok(teacherMaterial.path)
 const sceneMaterial=await request('upload-material',{label:'场景',data:materialData},t)
@@ -388,9 +411,34 @@ assert.equal((await request('step-work',{...reviseRole,prompt:role.prompt,expect
 await open(6)
 
 
+// Free studio is independent from the active classroom book.
+const originalClassBook=await request('state',{},bk)
+assert.equal((await fetch(base+'studio/')).status,200)
+assert.equal((await fetch(base+'curriculum/')).status,200)
+assert.equal((await request('curriculum',{},t)).lessons.length,8)
+assert.ok((await request('curriculum',{},bk)).error)
+let studio=await request('studio-state',{},bk)
+const ref=(await request('studio-reference',{label:'参考图',data:materialData},bk)).path
+assert.ok(ref)
+assert.ok((await request('studio-save',{prompt:'跨班图片',refs:[ref],expectedRevision:0},otherKey)).error)
+studio=await request('studio-save',{prompt:'画一个蓝色的小星球',refs:[ref],expectedRevision:studio.revision},bk)
+assert.equal(studio.refs[0],ref)
+assert.ok((await request('studio-save',{prompt:'旧窗口',refs:[],expectedRevision:0},bk)).error)
+studio=await request('studio-generate',{prompt:studio.prompt,refs:studio.refs,n:2,expectedRevision:studio.revision},bk)
+assert.equal(studio.count,2)
+assert.equal(studio.used,originalClassBook.used)
+assert.ok(studio.history.every(x=>x.live===false))
+const otherStudio=await request('studio-state',{},otherKey)
+assert.equal(otherStudio.history.length,0)
+studio=await request('studio-book-create',{title:'我的独立草稿',expectedRevision:studio.revision},bk)
+const studioBook=studio.books[0]
+studio=await request('studio-book-add',{bookId:studioBook.id,candidateId:studio.history[0].id,text:'小星球的第一天',expectedRevision:studio.revision},bk)
+assert.equal(studio.books[0].pages[0].text,'小星球的第一天')
+assert.deepEqual((await request('state',{},bk)).pages,originalClassBook.pages)
 await request('classroom-control',{practiceOpen:false},t)
 assert.ok((await request('book-page-generate',firstPage,bk)).error)
-console.log('PASS: unified character, page layouts and electronic book, two-state classroom, isolated teacher planning, atomic classroom activation, synchronized help, multi-step assignments, teacher/student reference uploads, isolated materials, classroom permissions, synchronized assignments, classroom flows, flexible books, independent reader login, per-page recording replace, account isolation, scoped feedback, guarded autosave and immutable submission snapshots')
+assert.ok((await request('studio-generate',{prompt:'关闭时不生成',refs:[],n:1,expectedRevision:studio.revision},bk)).error)
+console.log('PASS: AI Driver studio, exhibition, MP3, curriculum and V23 unified character, page layouts and electronic book, two-state classroom, isolated teacher planning, atomic classroom activation, synchronized help, multi-step assignments, teacher/student reference uploads, isolated materials, classroom permissions, synchronized assignments, classroom flows, flexible books, independent reader login, per-page recording replace, account isolation, scoped feedback, guarded autosave and immutable submission snapshots')
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>p.kill())
 
 

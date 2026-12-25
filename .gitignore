@@ -7,3 +7,15 @@ node_modules/
 *.db-*
 data/
 
+
+# Private runtime and teaching materials
+/data/
+/private/
+/local-content/
+*.cookie
+*.sqlite*
+*.bundle
+*.pptx
+*.docx
+*.key
+.env*

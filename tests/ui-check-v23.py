@@ -1,11 +1,11 @@
 import os,pathlib,tempfile,subprocess,requests,base64,time
 from playwright.sync_api import sync_playwright
-root=pathlib.Path(__file__).resolve().parent
+root=pathlib.Path(__file__).resolve().parent.parent
 out=pathlib.Path.home()/"Downloads"/"ai-draw-ui-audit"
 out.mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(prefix="little-planet-v23-integrated-") as tmp:
  env=dict(os.environ,CLASS_DATA=tmp,PORT="0",OPEN_CLASS="0",CLASS_HOST="127.0.0.1",CLASS_USE_LESSON_KEY="0",CLASS_LOCAL_PREVIEW="0",IMAGE_API_KEY="",IMAGE_KEY_FILE="")
- proc=subprocess.Popen(["node","server.mjs"],cwd=root,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf8")
+ proc=subprocess.Popen(["node","server.mjs"],cwd=root/'backend',env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf8")
  try:
   url=proc.stdout.readline().strip().rstrip("/")
   def api(portal,action,body={},key=""):
@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix="little-planet-v23-integrated-") as tmp:
    api("teacher","activate-step",{"lesson":lesson,"stepId":1},t)
    api("teacher","classroom-control",{"practiceOpen":True},t)
   def upload(file,label):
-   return api("teacher","upload-material",{"data":base64.b64encode((root/"public"/file).read_bytes()).decode(),"label":label},t)["path"]
+   return api("teacher","upload-material",{"data":base64.b64encode((root/"frontend"/file).read_bytes()).decode(),"label":label},t)["path"]
   scene=upload("demo-scene-1.jpg","示例")
   api("teacher","step-save",{"lesson":3,"stepId":1,"title":"给自己的星球设计一位居民","kind":"character","task":"给自己的星球设计一位居民。","example":"参考角色三视图。","examples":[],"refs":[]},t)
   activate(3)

@@ -3,11 +3,13 @@ import {readFileSync,existsSync,mkdirSync,writeFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {randomBytes,scryptSync,timingSafeEqual} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
-import {join} from 'node:path'
+import {join,resolve} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {placeStoryText,planStoryLayout,prepareStoryRenderer} from './story-layout.mjs'
 process.chdir(fileURLToPath(new URL('.',import.meta.url)))
-const dir=process.env.CLASS_DATA||'data', port=Number(process.env.PORT||8790)
+const frontendDir=fileURLToPath(new URL('../frontend/',import.meta.url))
+const publicPath=path=>join(frontendDir,path.replace(/^\/+/,''))
+const dir=resolve(process.env.CLASS_DATA||'../data'), port=Number(process.env.PORT||8790)
 const classHost=process.env.CLASS_HOST||'127.0.0.1'
 const localPreviewEnabled=process.env.CLASS_LOCAL_PREVIEW==='1'&&classHost==='127.0.0.1'
 function localRequest(req){
@@ -54,7 +56,7 @@ const demo=['break3','preview3','rabbitcard','cover2','ending2','cover3','threer
 // Curated samples are separate from legacy demo assets, so a character reference never becomes a story page.
 const curatedDemo={hero:'/demo-hero.jpg',scenes:['/demo-scene-1.jpg','/demo-scene-2.jpg']}
 const curatedPaths=[curatedDemo.hero,...curatedDemo.scenes]
-const sampleArt=(name,fallback)=>existsSync('public'+name)?name:fallback
+const sampleArt=(name,fallback)=>existsSync(publicPath(name))?name:fallback
 const practicePage=-2
 const backCover=11,defaultInnerPages=10,maxInnerPages=1000,maxClassBookPages=24
 const bookFormats={square:[1,1],a4portrait:[210,297],a4landscape:[297,210],landscape43:[4,3],landscape169:[16,9]}
@@ -123,7 +125,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS teacher_feedback(
  PRIMARY KEY(student_id,class_id,lesson,step_id)
 )`)
 const quota=id=>db.prepare('SELECT total FROM quotas WHERE id=?').get(id)?.total??100
-if(process.env.CLASS_USE_LESSON_KEY==='1')process.env.IMAGE_KEY_FILE=join('..','..','绘本','绘本创作课第3课课堂投屏','.key')
+// Credentials are configured explicitly via IMAGE_API_KEY or IMAGE_KEY_FILE.
 const key=process.env.IMAGE_API_KEY|| (process.env.IMAGE_KEY_FILE&&existsSync(process.env.IMAGE_KEY_FILE)?readFileSync(process.env.IMAGE_KEY_FILE,'utf8').trim():'')
 const busy=new Map,seen=new Map
 const mode=id=>!!(id>0&&key)
@@ -443,7 +445,7 @@ function submitLesson(s,lesson,page,characterId){
 const mime=b=>b.subarray(0,8).toString('hex')==='89504e470d0a1a0a'?'image/png':b[0]===255&&b[1]===216?'image/jpeg':b.toString('ascii',8,12)==='WEBP'?'image/webp':''
 const storyRenderError='图片已生成，但本机楷体排版失败。未扣课堂额度'
 function picture(id,path){
- if(demo.includes(path)||curatedPaths.includes(path)){const fallback=path===curatedDemo.hero?'/threerview.png':path===curatedDemo.scenes[0]?'/break3.png':'/preview3.png';return readFileSync('public'+(curatedPaths.includes(path)?sampleArt(path,fallback):path))}
+ if(demo.includes(path)||curatedPaths.includes(path)){const fallback=path===curatedDemo.hero?'/threerview.png':path===curatedDemo.scenes[0]?'/break3.png':'/preview3.png';return readFileSync(publicPath(curatedPaths.includes(path)?sampleArt(path,fallback):path))}
  check(/^\/art\/[a-f0-9]{40}$/.test(path))
  return readFileSync(join(dir,id+'-'+path.slice(5)))
 }
@@ -532,6 +534,7 @@ function recordingType(b){
  if(b.toString('ascii',0,4)==='OggS')return 'audio/ogg'
  if(b.toString('ascii',4,8)==='ftyp')return 'audio/mp4'
  if(b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WAVE')return 'audio/wav'
+ if(b.toString('ascii',0,3)==='ID3'||b[0]===255&&(b[1]&224)===224&&(b[1]&6)===2)return 'audio/mpeg'
  return ''
 }
 async function readRecording(req){
@@ -549,6 +552,70 @@ async function readRecording(req){
  check(audio.length>48&&audioType&&audioType===declared,'没有收到可播放的录音，请重录')
  return {audio,audioType}
 }
+
+function studioData(s){return s.studio??={revision:0,prompt:'',refs:[],history:[],books:[]}}
+function studioView(id,s=read(id)){
+ const room=studentClass(id)
+ return {...studioData(s),quota:quota(id),used:s.used,live:mode(id),generationOpen:room.generationOpen,pending:busy.get(id)||0}
+}
+function studioExpected(work,v){check(Number.isSafeInteger(v.expectedRevision)&&v.expectedRevision===work.revision,'工作台已更新，请刷新后再修改')}
+function studioWrite(s,work){work.revision++;save(s);return studioView(s.id,s)}
+async function studioGenerate(id,v){
+ const s=read(id),work=studioData(s),live=mode(id),room=studentClass(id)
+ studioExpected(work,v)
+ check(room.generationOpen,'老师还没有开放生图')
+ check(!busy.has(id),'上一幅还在画，请稍等')
+ const prompt=limit(v.prompt,800).trim()
+ check(prompt&&!/色情|裸体|血腥|虐杀|自杀|1[3-9]\d{9}/.test(prompt),'请填写适合小朋友的内容，不要填写联系方式')
+ check([1,2,4].includes(v.n),'请选择生成张数')
+ check(!live||v.approved===true,'请确认真实生图张数')
+ check(!live||s.used+v.n<=quota(id),'剩余张数不够')
+ const refs=validateRefs(v.refs??[],id,user(id).class_id)
+ const images=live?refs.map(path=>{const row=material(path,id,user(id).class_id);return 'data:'+row.mime+';base64,'+Buffer.from(row.bytes).toString('base64')}):[]
+ work.prompt=prompt;work.refs=refs;studioWrite(s,work)
+ busy.set(id,v.n)
+ try{
+  const results=await Promise.allSettled(Array.from({length:v.n},(_,i)=>live?draw(id,prompt,images):(sleep(200).then(()=>demo[i%demo.length]))))
+  const latest=read(id),w=studioData(latest)
+  const good=results.filter(x=>x.status==='fulfilled')
+  for(const x of good)w.history.unshift({id:token(),pic:x.value,prompt,refs:[...refs],live,at:Date.now()})
+  if(live)latest.used+=good.length
+  w.history=w.history.slice(0,100)
+  const result=studioWrite(latest,w)
+  check(good.length,'没有生成成功的图片，未扣课堂额度')
+  return {...result,pending:0,count:good.length}
+ }finally{busy.delete(id)}
+}
+function studioMutate(id,path,v){
+ const s=read(id),work=studioData(s)
+ studioExpected(work,v)
+ check(!busy.has(id),'图片还在生成，请稍等')
+ if(path==='/studio-save'){
+  work.prompt=limit(v.prompt,800);work.refs=validateRefs(v.refs??[],id,user(id).class_id)
+ } else if(path==='/studio-book-create'){
+  check(work.books.length<20,'最多保留 20 本草稿')
+  work.books.push({id:token(),title:limit(v.title,36).trim()||'我的绘本草稿',pages:[]})
+ } else if(path==='/studio-book-add'){
+  const book=work.books.find(b=>b.id===v.bookId),candidate=work.history.find(h=>h.id===v.candidateId)
+  check(book&&candidate,'找不到本人的绘本或候选图')
+  check(book.pages.length<24,'草稿最多 24 页')
+  book.pages.push({id:token(),pic:candidate.pic,text:limit(v.text??'',300),prompt:candidate.prompt})
+ } else if(path==='/studio-book-page'){
+  const book=work.books.find(b=>b.id===v.bookId),page=book?.pages.find(p=>p.id===v.pageId)
+  check(page,'找不到这一页');page.text=limit(v.text??'',300)
+ } else check(false)
+ return studioWrite(s,work)
+}
+function sendRecording(res,id,page,send){
+ const rec=db.prepare('SELECT mime,audio FROM page_recordings WHERE student_id=? AND page=?').get(id,page)
+ if(!rec)return send({error:'这页还没有录音'},404)
+ res.setHeader('Content-Type',rec.mime);return res.end(rec.audio)
+}
+const curriculumCatalog=JSON.parse(readFileSync(fileURLToPath(new URL('../curriculum/catalog.json',import.meta.url)),'utf8'))
+function curriculumView(){
+ const base=process.env.CLASS_CURRICULUM_ROOT?resolve(process.env.CLASS_CURRICULUM_ROOT):null
+ return {course:curriculumCatalog.defaultCourse,configured:!!base,lessons:curriculumCatalog.lessons.map(lesson=>({id:lesson.id,title:lesson.title,available:!!base&&existsSync(join(base,lesson.folder))}))}
+}
 const types={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',png:'image/png',mp3:'audio/mpeg'}
 const server=createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store')
@@ -558,13 +625,15 @@ const server=createServer(async(req,res)=>{
  const send=(obj,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(obj))}
  try{
  const url=new URL(req.url,'http://localhost').pathname
+ if(url==='/expo'||url==='/studio'||url==='/curriculum'){res.writeHead(302,{Location:url+'/'});return res.end()}
+ if(['/expo/','/studio/','/curriculum/'].includes(url)&&req.method==='GET'){res.setHeader('Content-Type',types.html);return res.end(readFileSync(publicPath(url.slice(1,-1)+'.html')))}
  if(url==='/reader'){res.writeHead(302,{Location:'/reader/'});return res.end()}
  if(['/', '/teacher','/student','/index.html'].includes(url)){res.writeHead(302,{Location:url==='/teacher'?'/teacher/':'/student/'});return res.end()}
  const portal=url.split('/')[1],teacher=portal==='teacher',reader=portal==='reader'
  if(url==='/teacher/'||url==='/student/'||url==='/reader/'){
- res.setHeader('Content-Type',types.html);return res.end(readFileSync('public/'+portal+'.html'))}
- if(['/app.js','/style.css','/brand.css','/student-enhancements.css','/teacher-enhancements.css','/brand-classroom.png','/reader.js','/reader.css','/page-turn.mp3',...demo,...curatedPaths].includes(url)){
- const b=curatedPaths.includes(url)?picture(-1,url):readFileSync('public'+url);res.setHeader('Content-Type',curatedPaths.includes(url)?mime(b):types[url.split('.').pop()]);return res.end(b)}
+ res.setHeader('Content-Type',types.html);return res.end(readFileSync(publicPath(portal+'.html')))}
+ if(['/app.js','/style.css','/brand.css','/student-enhancements.css','/teacher-enhancements.css','/brand-classroom.png','/reader.js','/reader.css','/page-turn.mp3','/driver.css','/driver.js',...demo,...curatedPaths].includes(url)){
+ const b=curatedPaths.includes(url)?picture(-1,url):readFileSync(publicPath(url));res.setHeader('Content-Type',curatedPaths.includes(url)?mime(b):types[url.split('.').pop()]);return res.end(b)}
  if(!teacher&&!reader&&portal!=='student')return send({error:'请打开对应入口'},404)
  const path=url.slice(portal.length+1)
  const audioPage=reader?path.match(/^\/audio\/([0-9]+)$/):null
@@ -572,10 +641,10 @@ const server=createServer(async(req,res)=>{
  if(req.method==='POST'&&!audioPage){
  let raw=''
  req.setEncoding('utf8')
- for await(const chunk of req){raw+=chunk;check(raw.length<(path==='/upload-material'?3000000:16000),'上传内容过大')}
+ for await(const chunk of req){raw+=chunk;check(raw.length<(['/upload-material','/studio-reference'].includes(path)?3000000:16000),'上传内容过大')}
  v=JSON.parse(raw)
  const local=localRequest(req)
- if(path==='/info')return send({setup:teacher&&!user(-1)&&local,portal,version:23,configured:!!key,localPreview:previewRequest(req)&&!!user(-1)})
+ if(path==='/info')return send({setup:teacher&&!user(-1)&&local,portal,version:23,product:'AI Driver',integration:1,configured:!!key,localPreview:previewRequest(req)&&!!user(-1)})
  if(path==='/local-preview'){
   if(!previewRequest(req)||!user(-1))return send({error:'免登录仅限已初始化的本机联调'},403)
   let id=-1,students=[]
@@ -628,15 +697,26 @@ const server=createServer(async(req,res)=>{
  const b=picture(owner,path);res.setHeader('Content-Type',mime(b));return res.end(b)}
  if(reader){
   if(path==='/state'&&req.method==='POST')return send(readingBook(id))
+  if(path==='/expo'&&req.method==='GET'){
+   const classId=user(id).class_id
+   const students=db.prepare('SELECT id,state FROM users WHERE class_id=? AND id>0 ORDER BY id').all(classId)
+   return send({me:id,name:classroom(classId).name,planets:students.map(({id,state})=>{const {name,title}=JSON.parse(state);return {id,name,title}})})
+  }
+  const exhibit=path.match(/^\/expo\/(book|audio|art)\/([0-9]+)(?:\/([0-9]+))?$/)
+  if(exhibit&&req.method==='GET'){
+   const [,media,studentId,pageId]=exhibit,owner=user(Number(studentId))
+   if(!owner||owner.id<=0||owner.class_id!==user(id).class_id)return send({error:'这个星球不在你的班级里'},404)
+   if(media==='book'&&pageId===undefined)return send(readingBook(owner.id))
+   const page=Number(pageId),book=read(owner.id)
+   if(pageId===undefined||!isBookPage(book,page))return send({error:'找不到这个书页'},404)
+   if(media==='audio')return sendRecording(res,owner.id,page,send)
+   if(media==='art'&&book.pages[page].pic){const b=picture(owner.id,book.pages[page].pic);res.setHeader('Content-Type',mime(b));return res.end(b)}
+   return send({error:'这一页还没有图片'},404)
+  }
   if(!audioPage)return send({error:'此操作不属于绘本阅读页'},404)
   const page=Number(audioPage[1])
   check(isBookPage(read(id),page),'这页不在当前绘本里')
-  if(req.method==='GET'){
-   const rec=db.prepare('SELECT mime,audio FROM page_recordings WHERE student_id=? AND page=?').get(id,page)
-   if(!rec)return send({error:'这页还没有录音'},404)
-   res.setHeader('Content-Type',rec.mime)
-   return res.end(rec.audio)
-  }
+  if(req.method==='GET')return sendRecording(res,id,page,send)
   if(req.method!=='POST')return send({error:'请使用阅读页操作'},405)
   const {audio,audioType}=await readRecording(req)
   if(sessions.get(k)!==session||session.expires<Date.now())return send({error:'请重新登录'},401)
@@ -647,6 +727,7 @@ const server=createServer(async(req,res)=>{
  }
  check(req.method==='POST')
  if(id===-1){
+ if(path==='/curriculum')return send(curriculumView())
  if(path==='/create-class'){
   const name=limit(v.name,32).trim()
   check(name,'请填写班级名称')
@@ -743,6 +824,10 @@ const server=createServer(async(req,res)=>{
  }else check(path==='/state')
  return send(teacherState(id,classId))}
  seen.set(id,Date.now())
+ if(path==='/studio-state')return send(studioView(id))
+ if(path==='/studio-reference'){check(!busy.has(id),'图片还在生成，请稍等');return send(putMaterial(id,user(id).class_id,v))}
+ if(path==='/studio-generate')return send(await studioGenerate(id,v))
+ if(['/studio-save','/studio-book-create','/studio-book-add','/studio-book-page'].includes(path))return send(studioMutate(id,path,v))
  if(path==='/ping'){
   const s=read(id)
   return send({pending:busy.get(id)||0,quota:quota(id),used:s.used,innerPages:s.innerPages,pageOrder:bookPageIds(s),help:s.help,...assignmentStatus(s),...studentClass(id)})
