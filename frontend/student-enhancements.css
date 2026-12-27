@@ -19,3 +19,5 @@
 
 /* Compact notifications on desktop without obscuring primary workbench controls. */
 @media(min-width:761px){#student-notices{gap:6px;margin-bottom:8px}#student-feedback>div{display:flex;align-items:baseline;gap:8px}#student-feedback>div>strong,#student-feedback>div>b{white-space:nowrap;flex:none}#student-feedback>div>span{min-width:0}#draft-status,#student-feedback{min-height:42px;padding:5px 10px}}
+
+.book-job-badge{display:inline-block;margin-left:4px;font-size:11px;color:#1c6aa3;background:#e7f3ff;padding:2px 5px;border-radius:4px}.book-job-badge[hidden]{display:none!important}#book-job-summary:empty{display:none}

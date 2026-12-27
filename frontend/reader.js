@@ -118,7 +118,7 @@ function spreadAt(position){
 function makeLeaf(position){
  const page=book.pages[position],leaf=document.createElement('button')
  leaf.type='button'
- leaf.className='leaf'+(position===index?' selected':'')
+ leaf.className='leaf'+(position===index?' selected':'')+(page.integrated?' integrated-leaf':'')
  leaf.dataset.position=position
  leaf.setAttribute('aria-label',pageName(page))
  leaf.setAttribute('aria-current',position===index?'page':'false')
@@ -211,7 +211,7 @@ function drawControls(){
  el('preview').textContent=playbackActive()&&playingDraft?'暂停试听':'试听'
  el('save').disabled=saving.has(page.page)
  el('save').textContent=saving.has(page.page)?'正在保存…':'保存录音'
- el('transcript').hidden=!page.pic||!page.text||(!inRecording&&['bottom','top','cover'].includes(page.layout))
+ el('transcript').hidden=!page.pic||!page.text||(!inRecording&&(page.integrated||['bottom','top','cover'].includes(page.layout)))
  el('page-text').textContent=page.text
 }
 
@@ -468,7 +468,7 @@ async function makePrintPage(page,snapshot,asset,position){
  sheet.dataset.pageId=String(page.page)
  sheet.dataset.kind=page.kind
  const layout=['bottom','top','pure','cover'].includes(page.layout)?page.layout:page.pic?'legacy':page.kind==='cover'?'cover':'text-only'
- sheet.classList.add('print-'+layout)
+ sheet.classList.add('print-'+layout);if(page.integrated)sheet.classList.add('integrated-print')
  const textElement=document.createElement('div')
  textElement.className='print-words'+(String(page.text||'').length>160?' print-very-long':String(page.text||'').length>90?' print-long':'')
  if(page.kind==='cover'){

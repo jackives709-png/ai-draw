@@ -150,4 +150,6 @@ body:has(#reading-pane[data-mode=recording]) .book{--reader-height:min(55vh,600p
  #print-book .print-legacy,#print-book .print-pure,#print-book .print-text-only{grid-template-rows:minmax(0,1fr)}
  #print-book .print-text-only .print-words{grid-row:1}
 }
-
+/* Generated text is already part of the single page image. */
+.leaf.integrated-leaf img{object-fit:cover}
+@media print{#print-book .integrated-print .print-art img{object-fit:cover}}

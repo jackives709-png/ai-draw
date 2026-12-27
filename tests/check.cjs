@@ -36,6 +36,12 @@ assert.equal((await request('ping',{},k)).practiceOpen,false)
 assert.ok((await request('edit',{field:'text',page:1,value:'锁定'},k)).error)
 assert.ok((await request('draw',{page:1,n:1},k)).error)
 assert.ok((await request('classroom-control',{practiceOpen:true},k)).error)
+// Explicitly configure the historical lesson layout for the legacy API compatibility regression.
+// The current production defaults are covered by course-template-integration.cjs.
+for(const [i,kind] of ['text','image','character','text','outline','book','read','read'].entries()){
+ const conf=await request('step-save',{lesson:i+1,stepId:1,title:'兼容测试 '+(i+1),kind,task:'旧流程兼容性测试',example:'',examples:[],refs:[],slots:[],teaching:[]},t)
+ assert.ok(!conf.error,conf.error)
+}
 await request('lesson',{lesson:6},t)
 const practiceState=await request('classroom-control',{practiceOpen:true},t)
 assert.equal(practiceState.generationOpen,true,'image practice automatically enables generation')

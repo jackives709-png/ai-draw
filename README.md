@@ -1,11 +1,11 @@
 # AI Driver
 
-小小星球课堂 V23 的联合开发整合版。一个后端，学生端、教师端、有声绘本、自由创作与同班博览会共享账号、班级、额度与素材权限。
+小小星球课堂 V23 的联合开发整合版（修订 9）。一个后端，学生端、教师端、有声绘本、自由创作与同班博览会共享账号、班级、额度与素材权限。
 
 ## 目录
 - frontend/：三端页面及自由创作、博览会、课程素材索引。
 - backend/：Node.js 24 + SQLite、课堂 API、统一 AI 调用和绘本排版。
-- curriculum/：八节课程的公开索引，不含原始课件或教师讲稿。
+- curriculum/：正式八节课程索引与可编辑课堂模板（163页教学内容、讲稿、任务及创作位），不包含原始 PPT、Word 课件。
 - tests/：原 V23 回归及整合功能校验。
 - tools/：离线旧数据复制工具。
 - data/：本机私有运行数据，永不提交。
@@ -19,7 +19,7 @@
 
 自由创作有独立的候选图、参考图和绘本草稿，沿用课堂生图开关、真实张数确认与同一额度，不修改课程作业。博览会只通过已认证的阅读端访问同班作品；支持稳定页 ID 和录音。
 外部生图仅由后端使用运行环境的 IMAGE_API_KEY 或 IMAGE_KEY_FILE；没有密钥时是演示模式，真实提供商未在回归中调用。
-CLASS_CURRICULUM_ROOT 可指向独立的最终版 8 节课课件所在目录，只建立索引，不读取课件内容或上传。
+CLASS_CURRICULUM_ROOT 可指向独立的最终版 8 节课课件所在目录，用于本机素材索引；课堂模板已内置，不依赖原始文档。教师通过课程与备课选择环节、编辑预设，并通过听课/练习控制学生端。学生在教师开放的当前课程内创作，作品可跨课引用；绘本画风由学生选择，内页字形参考已随程序内置，可由 BOOK_BODY_FONT_REFERENCE 指向核准的替代参考图。第8课支持作品集及电子奖状下载。
 
 ## 数据迁移（先复制再验收）
 1. 停止原工程的编辑与录音，备份。不要覆盖原数据库。
@@ -28,6 +28,6 @@ CLASS_CURRICULUM_ROOT 可指向独立的最终版 8 节课课件所在目录，�
 4. 旧单页生图工具的浏览器 IndexedDB 账户与图片历史并不等于 SQLite 课堂数据。暂不自动迁移这些记录，保留原页面；后续按明确的导出格式处理，而非复制整个浏览器配置。
 
 ## 测试与 Git
-执行 node tests/check.cjs，使用临时数据库、关闭真实图片生成的环境变量，覆盖原 V23 功能与集成权限、MP3、自由草稿和课件索引。
+执行 node tests/check.cjs、node tests/course-template-integration.cjs、node tests/book-typography.cjs、node tests/book-concurrency.cjs、node tests/image-integration.cjs。使用临时数据库及模拟生图，覆盖权限、模板、并发、素材复用、字体与绘本。Windows 有 Edge 时可额外运行 node tests/course-template-ui.cjs 和 node tests/book-concurrency-ui.cjs，验证实际页面交互。
 tests/ui-check-v23.py 需要 Python requests/playwright；运行前准备相应依赖。实际云生图、儿童真实操作与公开部署仍需独立验收。
 提交前检查 git diff --cached 和 git ls-files，禁止将真实学生数据、账号信息、课件原稿、密钥、Cookie、录音与私人图片放入公开仓库。合并分支经过双方复审后再合入 main。
