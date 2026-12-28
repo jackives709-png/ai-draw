@@ -6,7 +6,7 @@ const narrow=matchMedia('(max-width:720px)')
 const reducedMotion=matchMedia('(prefers-reduced-motion:reduce)')
 const params=new URLSearchParams(location.search),formalReader=params.get('login')==='1'
 const sessionName=formalReader?'readerFormalSession':'readerSession'
-if(formalReader&&params.get('fresh')==='1'){sessionStorage.removeItem(sessionName);params.delete('fresh');history.replaceState(null,'',location.pathname+'?'+params.toString()+location.hash)}
+const freshFormal=formalReader&&params.get('fresh')==='1';if(freshFormal)sessionStorage.removeItem(sessionName)
 const mimeTypes=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus','audio/wav']
 const images=new Map(),recordings=new Map(),drafts=new Map(),saving=new Set()
 let localPreview=false,readerMode="reading",exporting=false,printUrls=[],printStyle=null
@@ -25,7 +25,7 @@ async function request(path,{method='POST',body,media=false}={}){
  if(body instanceof Blob)headers['Content-Type']=body.type
  const payload=method==='GET'?undefined:body instanceof Blob?body:JSON.stringify(body??{})
  const response=await fetch('/reader/'+path,{method,headers,body:payload})
- if(response.status===401&&token)showLogin('请重新登录')
+ if(response.status===401&&(token||book))showLogin('请重新登录')
  if(!response.ok){
   const data=await response.json().catch(()=>({}))
   throw Error(data.error||'连接不到绘本，请稍后重试')
@@ -384,8 +384,8 @@ el('login').addEventListener('submit',async event=>{
  el('login-error').textContent=''
  try{
   const response=await request('login',{body:Object.fromEntries(new FormData(form))})
-  token=response.key
-  sessionStorage.setItem(sessionName,token)
+  token=null
+  sessionStorage.removeItem(sessionName)
   openBook(await request('state'))
   form.reset()
  }catch(error){el('login-error').textContent=error.message}
@@ -529,12 +529,13 @@ async function exportBook(){
 async function startReader(){
  try{
   const info=await request('info')
+  if(freshFormal){await request('forget-login');params.delete('fresh');history.replaceState(null,'',location.pathname+'?'+params.toString()+location.hash);return showLogin()}
   if(info.localPreview&&!formalReader){
    const preview=await request('local-preview',{body:{studentId:Number(sessionStorage.previewStudentId||localStorage.previewStudentId||0),classId:Number(localStorage.previewClassId||1)}})
    localPreview=true;token=preview.key;sessionStorage[sessionName]=token
    el('logout').textContent='返回创作端'
   }
-  if(token)openBook(await request('state'))
+  openBook(await request('state'))
  }catch(error){showLogin(error.message)}
 }
 startReader()

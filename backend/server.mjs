@@ -1,7 +1,7 @@
 import {createServer} from 'node:http'
 import {readFileSync,existsSync,mkdirSync,writeFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
-import {randomBytes,randomInt,scryptSync,timingSafeEqual} from 'node:crypto'
+import {randomBytes,randomInt,scryptSync,timingSafeEqual,createHash} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 import {join,resolve} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
@@ -64,7 +64,55 @@ const bookFormats={square:[1,1],a4portrait:[210,297],a4landscape:[297,210],lands
 const normalizedBookFormat=value=>Object.hasOwn(bookFormats,value)?value:'square'
 const blankPage=()=>({text:'',pic:'',prompt:''})
 const fresh=(id,name)=>({id,name,title:'我的第一本书',hero:'',ref:'',page:0,used:0,help:false,history:[],innerPages:6,bodyOrder:[1,2,3,4,5,6],pages:Array.from({length:defaultInnerPages+2},blankPage)})
-const sessions=new Map(), attempts=new Map()
+// Preview sessions are ephemeral; formal sessions persist only a token hash.
+const sessions=new Map(), attempts=new Map(), passwordAttempts=new Map()
+db.exec('CREATE TABLE IF NOT EXISTS auth_sessions(token_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL,portal TEXT NOT NULL,expires INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions(user_id); CREATE INDEX IF NOT EXISTS auth_sessions_expiry ON auth_sessions(expires)')
+const sessionHash=k=>createHash('sha256').update(k).digest('hex')
+const validSessionKey=k=>typeof k==='string'&&/^[a-f0-9]{40}$/.test(k)
+const cookieName=portal=>'aidriver_'+portal+'_session'
+const cookieKey=(req,portal)=>{const name=cookieName(portal);for(const part of String(req.headers.cookie||'').split(';')){const [key,value]=part.trim().split('=');if(key===name&&validSessionKey(value))return value}return null}
+const requestKey=(req,portal)=>{const match=/^Bearer ([a-f0-9]{40})$/.exec(req.headers.authorization||'');return match?match[1]:cookieKey(req,portal)}
+function setSessionCookie(req,res,portal,k,seconds){
+ const secure=!localRequest(req)||process.env.CLASS_COOKIE_SECURE==='1'
+ res.setHeader('Set-Cookie',cookieName(portal)+'='+k+'; Path=/'+portal+'/; Max-Age='+seconds+'; HttpOnly; SameSite=Strict'+(secure?'; Secure':''))
+}
+function getSession(k){
+ if(!validSessionKey(k))return null
+ const preview=sessions.get(k);if(preview){if(preview.expires<=Date.now()){sessions.delete(k);return null}return preview}
+ const row=db.prepare('SELECT user_id AS id,portal,expires FROM auth_sessions WHERE token_hash=?').get(sessionHash(k))
+ if(!row)return null
+ if(row.expires<=Date.now()){db.prepare('DELETE FROM auth_sessions WHERE token_hash=?').run(sessionHash(k));return null}
+ return row
+}
+function revokeSession(k){if(validSessionKey(k)){sessions.delete(k);db.prepare('DELETE FROM auth_sessions WHERE token_hash=?').run(sessionHash(k))}}
+function revokeUserSessions(id){
+ db.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(id)
+ for(const [k,s] of sessions)if(s.id===id)sessions.delete(k)
+ seen.delete(id)
+}
+function makeFormalSession(req,res,id,portal){
+ const old=cookieKey(req,portal);if(old)revokeSession(old)
+ db.prepare('DELETE FROM auth_sessions WHERE expires<=?').run(Date.now())
+ const seconds=(portal==='teacher'?7:30)*86400,k=token(),expires=Date.now()+seconds*1000
+ db.prepare('INSERT INTO auth_sessions(token_hash,user_id,portal,expires) VALUES(?,?,?,?)').run(sessionHash(k),id,portal,expires)
+ setSessionCookie(req,res,portal,k,seconds)
+ return {key:k,expires}
+}
+function sameOriginPost(req){
+ if(req.method!=='POST')return true
+ const site=req.headers['sec-fetch-site'];if(site&&!['same-origin','none'].includes(site))return false
+ const origin=req.headers.origin;if(!origin)return true
+ try{const u=new URL(origin);return ['http:','https:'].includes(u.protocol)&&u.host===req.headers.host}catch{return false}
+}
+function shortStudentLogin(){
+ for(let attempt=0;attempt<50;attempt++){
+  const login=String(randomInt(100000,1000000))
+  if(!db.prepare('SELECT id FROM users WHERE login=?').get(login))return login
+ }
+ throw Error('暂时无法分配账号，请重试')
+}
+function generatedPassword(){const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';return Array.from({length:12},()=>alphabet[randomInt(alphabet.length)]).join('')}
+
 function credentials(v){
  const login=limit(v.login,24).trim().toLowerCase()
  check(/^[a-z0-9_\u4e00-\u9fa5-]{2,24}$/.test(login),'账号需为 2–24 个汉字、字母、数字、横线或下划线')
@@ -155,7 +203,7 @@ const mode=id=>!!(id>0&&key)
 function status(id){
  const s=read(id)
  if(id>0&&bookKinds.includes(activeStep(classroom(user(id).class_id)).kind))for(const i of bodyPageIds(s))inheritBookDescription(s,i)
- return {...s,...assignmentStatus(s),pageOrder:[0,...bodyPageIds(s),backCover],bookFormat:normalizedBookFormat(classroom(user(id).class_id)?.book_format),recordedPageIds:db.prepare('SELECT page FROM page_recordings WHERE student_id=?').all(id).map(r=>r.page),quota:quota(id),live:mode(id),pending:busy.get(id)||0,pendingPages:pendingPages(id),pendingSlots:pendingSlots(id),bookJobRevision,styleLocked:!!styleRefBytes,referenceLimit:classImageRefLimit,bodyFontLocked:!!bodyFontRefBytes,bodyReferenceLimit,online:Date.now()-(seen.get(id)||0)<18000}
+ return {...s,login:user(id).login,...assignmentStatus(s),pageOrder:[0,...bodyPageIds(s),backCover],bookFormat:normalizedBookFormat(classroom(user(id).class_id)?.book_format),recordedPageIds:db.prepare('SELECT page FROM page_recordings WHERE student_id=?').all(id).map(r=>r.page),quota:quota(id),live:mode(id),pending:busy.get(id)||0,pendingPages:pendingPages(id),pendingSlots:pendingSlots(id),bookJobRevision,styleLocked:!!styleRefBytes,referenceLimit:classImageRefLimit,bodyFontLocked:!!bodyFontRefBytes,bodyReferenceLimit,online:Date.now()-(seen.get(id)||0)<18000}
 }
 const check=(ok,msg='请检查输入')=>{if(!ok)throw Error(msg)}
 const limit=(s,n)=>{check(typeof s==='string'&&s.length<=n);return s}
@@ -734,6 +782,7 @@ const server=createServer(async(req,res)=>{
  const b=curatedPaths.includes(url)?picture(-1,url):readFileSync(publicPath(url));res.setHeader('Content-Type',curatedPaths.includes(url)?mime(b):types[url.split('.').pop()]);return res.end(b)}
  if(!teacher&&!reader&&portal!=='student')return send({error:'请打开对应入口'},404)
  const path=url.slice(portal.length+1)
+ if(!sameOriginPost(req))return send({error:'请求来源不被允许'},403)
  const audioPage=reader?path.match(/^\/audio\/([0-9]+)$/):null
  let v={}
  if(req.method==='POST'&&!audioPage){
@@ -742,7 +791,11 @@ const server=createServer(async(req,res)=>{
  for await(const chunk of req){raw+=chunk;check(raw.length<(['/upload-material','/studio-reference'].includes(path)?3000000:path==='/step-save'&&teacher?450000:16000),'上传内容过大')}
  v=JSON.parse(raw)
  const local=localRequest(req)
- if(path==='/info')return send({setup:teacher&&!user(-1)&&local,portal,version:23,product:'AI Driver',integration:1,revision:10,styleLocked:!!styleRefBytes,bodyFontLocked:!!bodyFontRefBytes,configured:!!key,localPreview:previewRequest(req)&&!!user(-1)})
+ if(path==='/info')return send({setup:teacher&&!user(-1)&&local,portal,version:23,product:'AI Driver',integration:1,revision:14,styleLocked:!!styleRefBytes,bodyFontLocked:!!bodyFontRefBytes,configured:!!key,localPreview:previewRequest(req)&&!!user(-1)})
+ if(path==='/forget-login'&&req.method==='POST'){
+  const old=cookieKey(req,portal);if(old)revokeSession(old)
+  setSessionCookie(req,res,portal,'',0);return send({})
+ }
  if(path==='/local-preview'){
   if(!previewRequest(req)||!user(-1))return send({error:'免登录仅限已初始化的本机联调'},403)
   let id=-1,students=[]
@@ -773,16 +826,45 @@ const server=createServer(async(req,res)=>{
  check(u&&timingSafeEqual(hash,u.digest),'账号或密码不正确')
  check(teacher===(u.id===-1),teacher?'请使用教师账号登录管理端':'请使用学生账号登录创作端')
  attempts.delete(ip)
- const k=token()
- sessions.set(k,{id:u.id,portal,expires:now+12*3600000})
- return send({key:k})
+ return send(makeFormalSession(req,res,u.id,portal))
  }}
- const k=req.headers.authorization?.slice(7),session=sessions.get(k)
- if(!session||session.expires<Date.now()){sessions.delete(k);return send({error:'请重新登录'},401)}
+ const k=requestKey(req,portal),session=getSession(k)
+ if(!session){if(!req.headers.authorization||k===cookieKey(req,portal))setSessionCookie(req,res,portal,'',0);return send({error:'请重新登录'},401)}
  if(session.preview&&!previewRequest(req))return send({error:'联调会话仅限本机'},403)
  const id=session.id
  if(session.portal!==portal||teacher!==(id===-1))return send({error:"账号不属于此入口"},403)
- if(path==='/logout'){sessions.delete(k);if(!reader)seen.delete(id);return send({})}
+ if(path==='/logout'){
+  check(req.method==='POST','请使用退出登录操作')
+  revokeSession(k)
+  if(!session.preview){
+   const ck=cookieKey(req,portal);if(ck&&ck!==k&&getSession(ck)?.id===id)revokeSession(ck)
+   if(!ck||ck===k||!getSession(ck))setSessionCookie(req,res,portal,'',0)
+  }
+  if(!reader)seen.delete(id);return send({})
+ }
+ if(['/change-credentials','/change-login','/change-password'].includes(path)&&req.method==='POST'){
+  check(portal==='student'&&id>0&&!session.preview,'请使用正式学生账号登录后修改账号与密码')
+  const now=Date.now(),recent=(passwordAttempts.get(id)||[]).filter(x=>now-x<60000)
+  check(recent.length<5,'尝试过多，请稍后再试');recent.push(now);passwordAttempts.set(id,recent)
+  const current=limit(v.currentPassword,128),u=user(id)
+  check(timingSafeEqual(scryptSync(current,u.salt,64),u.digest),'原密码不正确')
+  const login=path==='/change-password'?u.login:credentials({login:v.login})
+  const newPass=path==='/change-login'?'':limit(v.password,128)
+  if(path==='/change-credentials')check(newPass===limit(v.confirm,128),'两次新密码不一致')
+  if(path==='/change-password')check(newPass.length>0,'请输入新密码')
+  check(login!==u.login||newPass.length>0||path==='/change-login','请至少修改一项')
+  const existing=db.prepare('SELECT id FROM users WHERE login=?').get(login)
+  check(!existing||existing.id===id,'这个账号已被使用')
+  if(newPass){
+   check(newPass!==current,'新密码不能与原密码相同')
+   const digest=password({password:newPass})
+   db.exec('BEGIN IMMEDIATE')
+   try{db.prepare('UPDATE users SET login=?,salt=?,digest=? WHERE id=?').run(login,...digest,id);db.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(id);db.exec('COMMIT')}catch(error){db.exec('ROLLBACK');throw error}
+   revokeUserSessions(id);setSessionCookie(req,res,portal,'',0)
+  }else db.prepare('UPDATE users SET login=? WHERE id=?').run(login,id)
+  passwordAttempts.delete(id)
+  return send({login,changed:true,passwordChanged:!!newPass})
+ }
  if(path.startsWith('/material/')){
   check(req.method==='GET'&&!reader)
   const classId=teacher?Number(req.headers['x-class']):user(id).class_id
@@ -817,7 +899,7 @@ const server=createServer(async(req,res)=>{
   if(req.method==='GET')return sendRecording(res,id,page,send)
   if(req.method!=='POST')return send({error:'请使用阅读页操作'},405)
   const {audio,audioType}=await readRecording(req)
-  if(sessions.get(k)!==session||session.expires<Date.now())return send({error:'请重新登录'},401)
+  if(getSession(k)?.id!==session.id||getSession(k)?.portal!==session.portal)return send({error:'请重新登录'},401)
   check(isBookPage(read(id),page),'这页已收起，恢复页数后再保存录音')
   db.prepare(`INSERT INTO page_recordings VALUES(?,?,?,?)
    ON CONFLICT(student_id,page) DO UPDATE SET mime=excluded.mime,audio=excluded.audio`).run(id,page,audioType,audio)
@@ -839,13 +921,11 @@ const server=createServer(async(req,res)=>{
   const name=limit(v.name??'',15).trim()
   check(name,'请输入学生昵称')
   const customLogin=limit(v.login??'',24).trim()
-  let login=customLogin
-  if(!login){for(let attempt=0;attempt<20;attempt++){login='student_'+token().slice(0,8);if(!db.prepare('SELECT id FROM users WHERE login=?').get(login))break;login=''}check(login,'暂时无法分配账号，请重试')}
+  const login=customLogin||shortStudentLogin()
   // A cryptographically random, human-readable password; plaintext is returned to this
   // authenticated teacher only once. create() stores the scrypt hash, never the plaintext.
-  const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'
   const customPassword=limit(v.password??'',128)
-  const pw=customPassword||Array.from({length:12},()=>alphabet[randomInt(alphabet.length)]).join('')
+  const pw=customPassword||generatedPassword()
   const normalized=credentials({login})
   const createdStudentId=create({login:normalized,name,password:pw},false,classId)
   return send({...teacherState(id,classId),createdStudentId,issuedAccount:{login:normalized,password:pw,name}})
@@ -854,7 +934,7 @@ const server=createServer(async(req,res)=>{
   check(session.preview&&previewRequest(req),'快速创建仅限本机教师联调')
   const name=limit(v.name,15).trim()
   check(name,'请输入学生昵称')
-  const login=limit(v.login||'',24).trim()||'student_'+token().slice(0,8)
+  const login=limit(v.login||'',24).trim()||shortStudentLogin()
   const createdStudentId=create({login,name,password:token()},false,classId)
   return send({...teacherState(id,classId),createdStudentId})
  }
@@ -930,11 +1010,20 @@ const server=createServer(async(req,res)=>{
  check(Number.isInteger(v.id)&&user(v.id)?.class_id===classId&&!busy.has(v.id),'学生不在当前班级或仍在画画')
  check(Number.isInteger(v.total)&&v.total>=read(v.id).used&&v.total<=10000,'总额度需为整数且不能低于已用张数')
  db.prepare('INSERT OR REPLACE INTO quotas VALUES(?,?)').run(v.id,v.total)
+ }else if(path==='/rename-student'){
+  check(Number.isInteger(v.id)&&v.id>0&&user(v.id)?.class_id===classId,'学生不在当前班级')
+  const login=credentials({login:v.login})
+  const existing=db.prepare('SELECT id FROM users WHERE login=?').get(login)
+  check(!existing||existing.id===v.id,'这个账号已被使用')
+  db.prepare('UPDATE users SET login=? WHERE id=? AND class_id=?').run(login,v.id,classId)
+  // Identity is the immutable student ID; works, password, quota and active sessions stay intact.
  }else if(path==='/reset'){
  check(Number.isInteger(v.id)&&user(v.id)?.class_id===classId,'学生不在当前班级')
- db.prepare('UPDATE users SET salt=?,digest=? WHERE id=?').run(...password(v),v.id)
- for(const [key,item] of sessions)if(item.id===v.id)sessions.delete(key)
- seen.delete(v.id)
+ const pw=v.auto===true?generatedPassword():v.password,digest=password({password:pw})
+ db.exec('BEGIN IMMEDIATE')
+ try{db.prepare('UPDATE users SET salt=?,digest=? WHERE id=?').run(...digest,v.id);db.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(v.id);db.exec('COMMIT')}catch(error){db.exec('ROLLBACK');throw error}
+ revokeUserSessions(v.id)
+ if(v.auto===true)return send({...teacherState(id,classId),issuedAccount:{login:user(v.id).login,name:read(v.id).name,password:pw}})
  }else check(path==='/state')
  return send(teacherState(id,classId))}
  seen.set(id,Date.now())

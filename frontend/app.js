@@ -51,10 +51,11 @@ function studentShell(book=false){
  shellContext('第'+s.activeLesson+'课 '+stepTitle(s.activeLesson,s.step))
  tools.innerHTML='<span class="shell-phase">'+phaseName(classPhase(s))+'</span>'+btn(icon('help')+(s.help?' 已举手 · 放下':' 请老师帮忙'),'help',s.help?'orange shell-help':'plain shell-help')+btn(icon('person')+'<span class="profile-label">我的主页</span>','profile','shell-profile')
 }
-const portal=main.dataset.portal,prefix='/'+portal,params=new URLSearchParams(location.search),formalStudent=portal==='student'&&params.get('login')==='1',storage=portal+(formalStudent?'Formal':'')+'Session'
-// A fresh formal-login tab never consumes or clears another tab's local-preview session.
-if(formalStudent&&params.get('fresh')==='1'){sessionStorage.removeItem(storage);params.delete('fresh');history.replaceState(null,'',location.pathname+'?'+params.toString()+location.hash)}
+const portal=main.dataset.portal,prefix='/'+portal,params=new URLSearchParams(location.search),formalLogin=params.get('login')==='1',formalStudent=portal==='student'&&formalLogin,storage=portal+(formalLogin?'Formal':'')+'Session'
+const freshFormal=formalLogin&&params.get('fresh')==='1'
+if(freshFormal)sessionStorage.removeItem(storage)
 let key=sessionStorage[storage],localPreview=false,previewStudents=[]
+const authHeaders=()=>key?{Authorization:'Bearer '+key}:{}
 const classStorage='teacherClassId'
 const lessons=[{"title": "创造一个属于自己的角色", "task": "选一种动物，设计颜色和记忆点，再生成自己的角色三视图与头像。", "placeholder": "我想做一只……它最特别的是……"}, {"title": "让我的角色活起来", "task": "选择四个聊天用途，用同一角色做表情、动作或道具不同的表情包。", "placeholder": "我的主角……正在……"}, {"title": "我是小小服装设计师", "task": "给同一个主角设计两套不同场合的服装。", "placeholder": "主角要去……穿……"}, {"title": "欢迎来我家", "task": "设计角色的专属房间、家人合影和房子。", "placeholder": "我的角色住在……"}, {"title": "出发去探险", "task": "完成两幅相互联系的探险画面，思考地点、空间、时间和天气。", "placeholder": "主角来到……正在……"}, {"title": "我来编一个故事", "task": "先讲完整故事，再整理6—8页的画面描述与正文。", "placeholder": "这一页发生了……"}, {"title": "制作我的第一本绘本", "task": "沿用之前的分镜，制作封面、内页、封底。", "placeholder": "画面里有……"}, {"title": "我的个人作品发布会", "task": "打开绘本，分享故事和自己最喜欢的设计。", "placeholder": "我的书叫……我最喜欢……"}]
 
@@ -249,8 +250,8 @@ window.addEventListener('online',()=>{if(portal==='student'&&s?.practiceOpen&&dr
 function toast(t){$('toast').textContent=t;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',4000)}
 async function api(action='state',v={}){
  const data=portal==='teacher'?{classId:s?.classId??Number(sessionStorage[classStorage]||1),...v}:v
- const r=await fetch(prefix+'/'+action,{method:'POST',headers:{Authorization:'Bearer '+key},body:JSON.stringify(data)}).catch(()=>{throw Error('连接不到课堂服务。请双击「启动绘本课堂.cmd」，再回到本页重试。')})
- const x=await r.json();if(r.status===401&&key){persistStudentDrafts();sessionStorage.removeItem(storage);location.reload()}if(!r.ok)throw Error(x.error);if(portal==='student'&&!['book-page-generate','step-generate'].includes(action)&&x.id!==undefined&&x.stepWork&&x.pages)draftServer=structuredClone(x);return x
+ const r=await fetch(prefix+'/'+action,{method:'POST',headers:authHeaders(),body:JSON.stringify(data)}).catch(()=>{throw Error('连接不到课堂服务。请双击「启动绘本课堂.cmd」，再回到本页重试。')})
+ const x=await r.json();if(r.status===401&&(key||s)){persistStudentDrafts();sessionStorage.removeItem(storage);key=null;location.reload()}if(!r.ok)throw Error(x.error);if(portal==='student'&&!['book-page-generate','step-generate'].includes(action)&&x.id!==undefined&&x.stepWork&&x.pages)draftServer=structuredClone(x);return x
 }
 function img(src,id=s.id,cls=''){
  if(typeof src!=='string'||!src)return ''
@@ -259,7 +260,7 @@ function img(src,id=s.id,cls=''){
   const owner=id??'self',classId=s.classId??'',cacheKey=portal+'|'+owner+'|'+classId+'|'+src
   if(!cache.has(cacheKey)){
    cache.set(cacheKey,'')
-   const headers={Authorization:'Bearer '+key,'X-Student':id??'','X-Class':classId}
+   const headers={...authHeaders(),'X-Student':id??'','X-Class':classId}
    fetch(prefix+src,{headers}).then(r=>{if(!r.ok||!r.headers.get('content-type')?.startsWith('image/'))throw Error();return r.blob()}).then(blob=>{
     const url=URL.createObjectURL(blob);cache.set(cacheKey,url)
     document.querySelectorAll('[data-image-key]').forEach(el=>{if(el.dataset.imageKey===cacheKey)el.src=url})
@@ -510,13 +511,13 @@ function showProfile(){
  '<div class="profile-identity"><span class="profile-avatar">'+icon('person')+'</span><div><strong>'+esc(s.name)+'</strong><small>欢迎回来，小作者！</small></div></div>'+
  '<div class="profile-panels"><section class="profile-tile"><h3>我的主角</h3>'+(hero?'<button data-act="profile-hero" class="profile-hero-image">'+img(hero)+'</button><p>创作时可以勾选复用</p>':'<div class="profile-empty">'+icon('star')+'<small>完成主角课程后会出现在这里</small></div>')+'</section><section class="profile-tile"><h3>我的绘本</h3><div class="profile-book-cover">'+(s.pages?.[0]?.pic?img(s.pages[0].pic):icon('book'))+'</div><strong>'+esc(s.title)+'</strong><small>'+progress.done+'/'+progress.total+' 页完成</small><a class="green profile-reader" href="'+(formalStudent?'/reader/?login=1&amp;fresh=1':'/reader/')+'" target="_blank" rel="noopener">翻阅我的绘本 ↗</a></section></div>'+
  '<section class="profile-gallery"><h3>我的作品库</h3>'+(profileWorks.length?Array.from(new Set(profileWorks.map(r=>r.lesson))).map(n=>'<h4>'+esc(n?'第 '+n+' 课 · '+lessons[n-1]?.title:'其他创作')+'</h4><div class="profile-work-grid">'+profileWorks.map((r,i)=>r.lesson===n?btn(img(r.pic),'profile-work:'+i,'profile-work'):'').join('')+'</div>').join(''):'<p class="muted">完成一次创作后，作品就会出现在这里。</p>')+'</section>'+
- disclosure('账号与设置',localPreview?btn('切换联调学生','preview-switch','plain'):btn('退出账号','logout','plain'),'profile-development')
+ disclosure('账号与设置','<p class="muted">当前登录账号：'+esc(s.login||'')+'</p>'+(localPreview?btn('切换联调学生','preview-switch','plain')+btn('正式登录修改账号或密码','formal-password','plain'):btn('修改账号与密码','change-credentials','plain')+btn('退出账号','logout','plain')),'profile-development')
  if(!modal.open)modal.showModal()
 }
 function saveBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),15000)}
-async function downloadPortfolio(){const r=await fetch(prefix+'/portfolio',{method:'POST',headers:{Authorization:'Bearer '+key},body:'{}'});if(!r.ok)throw Error('作品集暂时无法下载');saveBlob(await r.blob(),'小小星球-'+s.name+'-作品集.zip')}
+async function downloadPortfolio(){const r=await fetch(prefix+'/portfolio',{method:'POST',headers:authHeaders(),body:'{}'});if(!r.ok)throw Error('作品集暂时无法下载');saveBlob(await r.blob(),'小小星球-'+s.name+'-作品集.zip')}
 async function downloadCertificate(){if(s.activeLesson!==8||!s.practiceOpen)return;const source=new Image;source.src='/award.png';await source.decode();const c=document.createElement('canvas');c.width=source.naturalWidth;c.height=source.naturalHeight;const ctx=c.getContext('2d');ctx.drawImage(source,0,0);ctx.fillStyle='#211812';ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.font='bold 39px KaiTi, Microsoft YaHei, sans-serif';ctx.fillText(s.name,523,387,180);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(blob)saveBlob(blob,'小小星球-'+s.name+'-小小绘本作家奖状.png')}
-async function downloadArt(pic){if(!pic)return;const r=await fetch(pic.startsWith('/art/')||pic.startsWith('/material/')?prefix+pic:pic,{headers:{Authorization:'Bearer '+key,'X-Student':s.id,'X-Class':s.classId}});if(!r.ok)throw Error('图片暂时无法下载');const b=await r.blob();saveBlob(b,'我的作品.'+(b.type==='image/png'?'png':b.type==='image/webp'?'webp':'jpg'))}
+async function downloadArt(pic){if(!pic)return;const r=await fetch(pic.startsWith('/art/')||pic.startsWith('/material/')?prefix+pic:pic,{headers:{...authHeaders(),'X-Student':s.id,'X-Class':s.classId}});if(!r.ok)throw Error('图片暂时无法下载');const b=await r.blob();saveBlob(b,'我的作品.'+(b.type==='image/png'?'png':b.type==='image/webp'?'webp':'jpg'))}
 function showProfileImage(pic,title){
  if(!pic)return
  modal.dataset.kind='profile-image'
@@ -855,7 +856,7 @@ function dashboard(){
  sessionStorage[classStorage]=String(s.classId)
  if(localPreview)localStorage.previewClassId=String(s.classId)
  main.dataset.view='teacher';shellContext('教师控制台')
- tools.innerHTML='<span class="teacher-login">'+esc(s.login)+' · 教师</span>'+(localPreview?'<small class="plain">本机联调</small>':btn('退出','logout','plain'))
+ tools.innerHTML='<span class="teacher-login">'+esc(s.login)+' · 教师</span>'+(localPreview?'<small class="plain">本机联调</small><a class="plain" href="/teacher/?login=1" target="_blank" rel="noopener">正式登录</a>':btn('退出','logout','plain'))
  main.innerHTML='<div class="teacher-heading"><div class="class-select"><label class="class-picker-wrap">'+icon('users')+'<select id="class-picker" aria-label="切换班级">'+s.classes.map(room=>'<option value="'+room.id+'"'+(room.id===s.classId?' selected':'')+'>'+esc(room.name)+'</option>').join('')+'</select></label>'+btn(icon('gear')+' 班级管理','class-settings','plain')+'<small class="teacher-book-format">绘本 · '+esc(formatOf(s).name)+'</small></div></div>'+
  '<section class="card teaching-console"><div class="teaching-body"><div class="lesson-current"><span class="lesson-symbol">'+icon(isBookKind(s.step.kind)?'book':'image')+'</span><div><div class="lesson-index">第 '+lesson+' 课 · 环节 '+s.step.id+' / '+s.steps.length+'</div><h2>'+esc(stepTitle(lesson,s.step))+' <span class="lesson-kind">'+esc(kindNames[s.step.kind]||'练习')+'</span></h2></div></div><p class="current-task" title="'+esc(s.step.task||lessons[lesson-1].task)+'">'+esc(s.step.task||(s.step.id===1?lessons[lesson-1].task:'本环节尚未填写作业要求'))+'</p>'+
  '<div class="lesson-toolbar"><div class="lesson-actions">'+btn(icon('switch')+' 课程与备课','course-plan','plain')+btn('课程总览','course-overview','plain')+(next?btn('下一环节 ›','next-step:'+next.id):'')+'</div><div class="phase-segments" aria-label="全班课堂状态">'+['listen','practice'].map(p=>'<button data-act="phase:'+p+'" aria-pressed="'+(phase===p)+'" class="'+p+'">'+phaseName(p)+'</button>').join('')+'</div></div></div><div class="lesson-brand-art" aria-hidden="true"></div></section>'+
@@ -956,7 +957,7 @@ function showStudentLesson(student){
  modal.innerHTML='<div class="between"><div><small>'+esc(stepTitle(s.activeLesson,s.step))+'</small><h2>'+esc(student.name)+'</h2></div>'+btn('×','close','round')+'</div><div class="detail-status"><span class="student-state '+st.tone+'">'+st.label+'</span><small>'+(student.online?'在线':'离线')+'</small>'+(student.help?btn('标记已帮助','resolve-help:'+student.id,'green'):'')+'</div>'+
  '<section class="teacher-work-versions"><div class="teacher-version formal"><div class="between"><h3>已交作业</h3>'+(submission?'<small class="student-state done">已提交</small>':'')+'</div>'+(timestamp?'<small class="teacher-version-time">'+esc(timestamp)+'</small>':'')+submissionBody+'</div><div class="teacher-version draft"><div class="between"><h3>当前草稿</h3>'+(student.submissionChanged?'<small class="student-state working">有未提交修改</small>':'')+'</div>'+draftBody+'</div></section>'+
  teacherFeedbackForm(student)+
- '<details class="student-settings" '+(expanded?'open':'')+'><summary>账号、额度与历史作品</summary><p>登录账号：'+esc(student.login)+' · 剩余 '+Math.max(0,student.quota-student.used)+' 张</p><div class="task-actions">'+btn('查看绘本','book:'+student.id,'plain')+btn('设置额度','quota:'+student.id,'plain')+btn('重置密码','reset:'+student.id)+'</div></details>'
+ '<details class="student-settings" '+(expanded?'open':'')+'><summary>账号、额度与历史作品</summary><p>登录账号：'+esc(student.login)+' · 剩余 '+Math.max(0,student.quota-student.used)+' 张</p><div class="task-actions">'+btn('查看绘本','book:'+student.id,'plain')+btn('设置额度','quota:'+student.id,'plain')+btn('修改账号','rename-student:'+student.id,'plain')+btn('重置密码','reset:'+student.id)+'</div></details>'
  wireTeacherFeedback(student)
  if(!modal.open)modal.showModal()
  modal.scrollTop=scroll
@@ -1089,7 +1090,7 @@ function wire(action,id){
  submit.disabled=true
  try{
  const data=await api(action,{...v,id})
- if(data.key){sessionStorage[storage]=data.key;location.reload();return}
+ if(data.key){sessionStorage.removeItem(storage);key=null;location.reload();return}
  s=data;dashboard()
  const account=action==='create'?v.login.trim().toLowerCase():s.students.find(x=>x.id===id).login
  const message='小小星球\n账号：'+account+'\n密码：'+v.password
@@ -1099,13 +1100,54 @@ function wire(action,id){
  }
 }
 modal.onclose=()=>{castDraft=null;modal.removeAttribute('aria-labelledby');delete modal.dataset.kind;delete modal.dataset.student;modal.replaceChildren()}
+function studentCredentialsForm(){
+ if(portal!=='student'||localPreview)return
+ modal.dataset.kind='student-credentials'
+ modal.innerHTML='<div class="between"><h2>修改账号与密码</h2>'+btn('×','close','round')+'</div><p class="muted">可只改账号、只改密码，也可以一起改。不改密码时留空；修改密码后需重新登录。</p><form id="student-credentials-form"><label>登录账号<input name="login" value="'+esc(s.login||'')+'" required minlength="2" maxlength="24" autocomplete="username" placeholder="例如 lele 或 123456"></label><label>当前密码<input name="currentPassword" type="password" autocomplete="current-password" required maxlength="128"></label><label>新密码（选填）<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="不修改请留空，至少 8 位"></label><label>确认新密码<input name="confirm" type="password" autocomplete="new-password" maxlength="128" placeholder="修改密码时填写"></label><div class="err" role="alert"></div><button class="green full" type="submit">保存修改</button></form>'
+ if(!modal.open)modal.showModal()
+ const form=$('student-credentials-form')
+ form.onsubmit=async e=>{
+  e.preventDefault();const v=Object.fromEntries(new FormData(form)),button=form.querySelector('[type=submit]'),error=form.querySelector('.err')
+  if(v.password!==v.confirm){error.textContent='两次新密码不一致';return}
+  if(v.login.trim().toLowerCase()===s.login&&!v.password){error.textContent='请至少修改一项';return}
+  button.disabled=true
+  try{
+   await requireStudentSaved()
+   const result=await api('change-credentials',{login:v.login,currentPassword:v.currentPassword,password:v.password,confirm:v.confirm})
+   form.reset()
+   if(result.passwordChanged){sessionStorage.removeItem(storage);sessionStorage.setItem('studentPasswordChanged','1');key=null;location.reload();return}
+   s.login=result.login;showProfile();toast('账号已修改，原密码和作品不变')
+  }catch(err){error.textContent=err.message;button.disabled=false}
+ }
+}
+async function automaticReset(id,button){
+ if(portal!=='teacher')return
+ button.disabled=true
+ try{
+  const {issuedAccount,...state}=await api('reset',{id,auto:true});s=state;dashboard()
+  modal.innerHTML='<div class="between"><h2>新登录信息已准备好</h2>'+btn('×','close','round')+'</div><p>旧密码及会话已失效。请单独发给家长，关闭后不再显示新密码。</p><textarea readonly id="message" rows="4"></textarea><div class="task-actions">'+btn('复制账号和密码','clipboard','green')+btn('完成','close','plain')+'</div>'
+  $('message').value='小小星球｜学生登录信息\n昵称：'+issuedAccount.name+'\n账号：'+issuedAccount.login+'\n密码：'+issuedAccount.password
+ }catch(err){toast(err.message);button.disabled=false}
+}
+function renameStudentForm(id){
+ if(portal!=='teacher')return
+ const student=s.students.find(x=>x.id===id);if(!student)return
+ modal.dataset.kind='student-account'
+ modal.innerHTML='<div class="between"><h2>修改登录账号 · '+esc(student.name)+'</h2>'+btn('×','close','round')+'</div><p class="muted">建议用简短数字或好记的拼音。改后旧账号不能再登录，原密码、作品、额度和当前登录状态保持不变。</p><form id="rename-student-form"><label>新账号<input name="login" required minlength="2" maxlength="24" autocomplete="off" value="'+esc(student.login)+'" placeholder="例如 lele 或 123456"></label><div class="err" role="alert"></div><button class="green full" type="submit">保存新账号</button></form>'
+ if(!modal.open)modal.showModal()
+ const form=$('rename-student-form')
+ form.onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(form)),button=form.querySelector('[type=submit]');button.disabled=true
+  try{s=await api('rename-student',{id,login:v.login});dashboard();showStudentLesson(s.students.find(x=>x.id===id));toast('登录账号已更新，密码和作品不变')}
+  catch(error){form.querySelector('.err').textContent=error.message;button.disabled=false}
+ }
+}
 function account(id){
  modal.dataset.kind='account'
  const reset=!!id
  const current=s.classes.find(room=>room.id===s.classId)
  if(!reset&&current.size>=s.classCapacity)return toast('本班已满，请新建或切换班级')
  if(!reset){
-  modal.innerHTML='<div class="between"><div><small>'+esc(current.name)+' · 剩余 '+(s.classCapacity-current.size)+' 个名额</small><h2>新建学生账号</h2></div>'+btn('×','close','round')+'</div><form id="quick-student"><label>学生昵称<input name="name" maxlength="15" required placeholder="例如：小星星" autocomplete="off"></label><label>自定义账号 <small>选填</small><input name="login" maxlength="24" placeholder="不填将自动生成" autocomplete="off"></label><details class="ui-disclosure"><summary>自定义密码（选填）</summary><div class="disclosure-body"><label>密码<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="留空由系统安全生成"></label><label>确认密码<input name="confirm" type="password" autocomplete="new-password" placeholder="自定义时再输入一次"></label></div></details><small class="muted">不填写自定义账号或密码，系统会自动生成。创建后请立即复制登录信息，关闭后不再显示密码。</small><div class="err" role="alert"></div><button class="green full" type="submit">创建学生</button></form>'
+  modal.innerHTML='<div class="between"><div><small>'+esc(current.name)+' · 剩余 '+(s.classCapacity-current.size)+' 个名额</small><h2>新建学生账号</h2></div>'+btn('×','close','round')+'</div><form id="quick-student"><label>学生昵称<input name="name" maxlength="15" required placeholder="例如：小星星" autocomplete="off"></label><label>自定义账号 <small>选填</small><input name="login" maxlength="24" placeholder="例如 lele，留空生成6位数字" autocomplete="off"></label><details class="ui-disclosure"><summary>自定义密码（选填）</summary><div class="disclosure-body"><label>密码<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="留空由系统安全生成"></label><label>确认密码<input name="confirm" type="password" autocomplete="new-password" placeholder="自定义时再输入一次"></label></div></details><small class="muted">不填写账号时自动生成6位数字，密码留空则安全生成。创建后请立即复制登录信息，关闭后不再显示密码。</small><div class="err" role="alert"></div><button class="green full" type="submit">创建学生</button></form>'
   if(!modal.open)modal.showModal()
   const form=$('quick-student')
   form.onsubmit=async e=>{
@@ -1122,7 +1164,7 @@ function account(id){
   }
   return
  }
- modal.innerHTML='<div class="between"><h2>'+(reset?'重置密码 · '+esc(s.students.find(x=>x.id===id).login):'新建学生账号')+'</h2>'+btn('×','close','round')+'</div><form id="auth">'+(reset?'<p>原密码及登录会话将失效，作品和剩余额度保留。</p>':'<p>加入 '+esc(current.name)+' · 剩余 '+(s.classCapacity-current.size)+' 个名额</p><label>学生笔名<input name="name" maxlength="15" placeholder="可选，建议使用昵称"></label>')+fields(true,reset)+'<button class="green full" type="submit">'+(reset?'保存新密码':'创建账号')+'</button></form>'
+ modal.innerHTML='<div class="between"><h2>'+(reset?'重置密码 · '+esc(s.students.find(x=>x.id===id).login):'新建学生账号')+'</h2>'+btn('×','close','round')+'</div><form id="auth">'+(reset?'<p>原密码及登录会话将失效，作品和剩余额度保留。</p>':'<p>加入 '+esc(current.name)+' · 剩余 '+(s.classCapacity-current.size)+' 个名额</p><label>学生笔名<input name="name" maxlength="15" placeholder="可选，建议使用昵称"></label>')+fields(true,reset)+'<button class="green full" type="submit">'+(reset?'保存新密码':'创建账号')+'</button></form>'+(reset?btn('自动生成新密码并重置','reset-auto:'+id,'plain full'):'')
  if(!modal.open)modal.showModal();wire(reset?'reset':'create',id)
 }
 function classForm(){
@@ -1151,6 +1193,7 @@ async function login(){
  let setup;try{({setup}=await api('info'))}catch(e){main.innerHTML='<div class="card top">连接不到课堂服务，请重新启动绘本课堂后刷新。</div>';return}
  tools.innerHTML='<span class="plain">'+(portal==='teacher'?'教师管理端':'学生创作端')+'</span>'
  main.innerHTML='<div class="welcome card"><img src="/cover2.png" alt="小动物和它们的彩虹画"><form id="auth"><h1>'+(setup?'创建教师账号':portal==='teacher'?'教师登录':'小作者登录')+'</h1><p>'+(setup?'首次使用，请先设置自己的教师账号和密码。':portal==='teacher'?'管理学生、作品和生图额度。':'用老师给你的账号和密码，开始创作吧！')+'</p>'+fields(setup)+'<button type="submit" class="green full">'+(setup?'创建并进入教师端':portal==='teacher'?'进入教师工作台　→':'进入小小星球　→')+'</button></form></div>'
+ if(sessionStorage.getItem('studentPasswordChanged')==='1'&&portal==='student'){sessionStorage.removeItem('studentPasswordChanged');const p=$('auth').querySelector('p');if(p)p.textContent='登录信息已修改，请使用最新账号和密码登录。'}
  wire(setup?'setup':'login')
 }
 function voice(id){
@@ -1217,7 +1260,11 @@ document.onclick=async e=>{
  const updated=await api('quota',{id:n,total:Number(value)})
  if(!switchingClass&&s.classId===updated.classId){s=updated;dashboard()}
  return}
+ if(a==='rename-student')return renameStudentForm(n)
  if(a==='reset')return account(n)
+ if(a==='reset-auto')return automaticReset(n,b)
+ if(a==='change-credentials')return studentCredentialsForm()
+ if(a==='formal-password'){location.assign('/student/?login=1&fresh=1');return}
  if(a==='clipboard'){try{await navigator.clipboard.writeText($('message').value);b.textContent='已复制'}catch{$('message').select();b.textContent='请手动复制'}return}
  if(a==='close'){if(uploading)return;return modal.close()}
  if(a==='book-length')return bookLengthForm()
@@ -1412,14 +1459,16 @@ document.onclick=async e=>{
 async function init(){
  try{
   const info=await api('info')
-  if(info.localPreview&&!formalStudent){
+  if(freshFormal){
+   await api('forget-login');params.delete('fresh');history.replaceState(null,'',location.pathname+'?'+params.toString()+location.hash);return login()
+  }
+  if(info.localPreview&&!formalLogin){
    const preview=await api('local-preview',{studentId:Number((portal==='student'&&new URLSearchParams(location.search).get('student'))||sessionStorage.previewStudentId||localStorage.previewStudentId||0),classId:Number(localStorage.previewClassId||1)})
    localPreview=true;key=preview.key;sessionStorage[storage]=key;previewStudents=preview.students
    if(portal==='student'){sessionStorage.previewStudentId=String(preview.id);localStorage.previewStudentId=String(preview.id)}
   }
  }catch(e){return login(e.message)}
- if(!key)return login()
- try{s=await api();selectedLesson=s.activeLesson;sessionStorage[storage]=key;loadStudentDrafts();reconcileStudentDrafts();render();scheduleDraftFlush()}catch(e){return login(esc(e.message))}
+ try{s=await api();selectedLesson=s.activeLesson;if(key)sessionStorage[storage]=key;loadStudentDrafts();reconcileStudentDrafts();render();scheduleDraftFlush()}catch(e){return login(esc(e.message))}
  setInterval(async()=>{
  try{
  if(s.teacher){

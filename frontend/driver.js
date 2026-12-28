@@ -15,7 +15,7 @@ function message(t='',error=false){notice.textContent=t;notice.className=error?'
 function clear(){for(const url of objects)URL.revokeObjectURL(url);objects=[];ws.replaceChildren()}
 async function perform(fn){if(actionBusy)return;actionBusy=true;try{await fn()}catch(e){message(e.message||'操作失败，请重试',true)}finally{actionBusy=false}}
 async function request(path,body,asBlob=false){
- const opts={method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+session}}
+ const opts={method:body===undefined?'GET':'POST',headers:session?{Authorization:'Bearer '+session}:{}}
  if(body!==undefined){opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(body)}
  const r=await fetch('/'+portal+'/'+path,opts)
  if(asBlob&&r.ok)return r.blob()
@@ -29,10 +29,11 @@ async function authenticate(){
  const info=await request('info',{})
  if(session){try{await load();return}catch(e){if(session)throw e}}
  if(info.localPreview){const p=await request('local-preview',{});session=p.key;sessionStorage.setItem(portal+'Session',session);await load();return}
+ try{await load();return}catch(e){/* no persistent account; offer login */}
  clear();const p=panel('登录后继续')
  const login=input('账号'),password=input('密码','','password')
  login.autocomplete='username';password.autocomplete='current-password'
- add(p,el('p','使用同一个课堂账号，不需要额外注册。','muted'),login,password,button('登录',async()=>{const j=await request('login',{login:login.value,password:password.value});session=j.key;sessionStorage.setItem(portal+'Session',session);password.value='';await load()},'primary'))
+ add(p,el('p','使用同一个课堂账号，不需要额外注册。','muted'),login,password,button('登录',async()=>{const j=await request('login',{login:login.value,password:password.value});session='';sessionStorage.removeItem(portal+'Session');password.value='';await load()},'primary'))
  ws.append(p)
 }
 async function load(){if(mode==='studio'){state=await request('studio-state',{});renderStudio()}else if(mode==='expo'){state=await request('expo');renderExpo()}else{state=await request('curriculum',{});renderCurriculum()}}
