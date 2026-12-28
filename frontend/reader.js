@@ -4,7 +4,9 @@ const el=id=>document.getElementById(id)
 const bookStage=el('book'),voice=el('narration'),paper=el('paper')
 const narrow=matchMedia('(max-width:720px)')
 const reducedMotion=matchMedia('(prefers-reduced-motion:reduce)')
-const sessionName='readerSession'
+const params=new URLSearchParams(location.search),formalReader=params.get('login')==='1'
+const sessionName=formalReader?'readerFormalSession':'readerSession'
+if(formalReader&&params.get('fresh')==='1'){sessionStorage.removeItem(sessionName);params.delete('fresh');history.replaceState(null,'',location.pathname+'?'+params.toString()+location.hash)}
 const mimeTypes=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus','audio/wav']
 const images=new Map(),recordings=new Map(),drafts=new Map(),saving=new Set()
 let localPreview=false,readerMode="reading",exporting=false,printUrls=[],printStyle=null
@@ -527,7 +529,7 @@ async function exportBook(){
 async function startReader(){
  try{
   const info=await request('info')
-  if(info.localPreview){
+  if(info.localPreview&&!formalReader){
    const preview=await request('local-preview',{body:{studentId:Number(sessionStorage.previewStudentId||localStorage.previewStudentId||0),classId:Number(localStorage.previewClassId||1)}})
    localPreview=true;token=preview.key;sessionStorage[sessionName]=token
    el('logout').textContent='返回创作端'

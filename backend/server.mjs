@@ -1,7 +1,7 @@
 import {createServer} from 'node:http'
 import {readFileSync,existsSync,mkdirSync,writeFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
-import {randomBytes,scryptSync,timingSafeEqual} from 'node:crypto'
+import {randomBytes,randomInt,scryptSync,timingSafeEqual} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 import {join,resolve} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
@@ -742,7 +742,7 @@ const server=createServer(async(req,res)=>{
  for await(const chunk of req){raw+=chunk;check(raw.length<(['/upload-material','/studio-reference'].includes(path)?3000000:path==='/step-save'&&teacher?450000:16000),'上传内容过大')}
  v=JSON.parse(raw)
  const local=localRequest(req)
- if(path==='/info')return send({setup:teacher&&!user(-1)&&local,portal,version:23,product:'AI Driver',integration:1,revision:9,styleLocked:!!styleRefBytes,bodyFontLocked:!!bodyFontRefBytes,configured:!!key,localPreview:previewRequest(req)&&!!user(-1)})
+ if(path==='/info')return send({setup:teacher&&!user(-1)&&local,portal,version:23,product:'AI Driver',integration:1,revision:10,styleLocked:!!styleRefBytes,bodyFontLocked:!!bodyFontRefBytes,configured:!!key,localPreview:previewRequest(req)&&!!user(-1)})
  if(path==='/local-preview'){
   if(!previewRequest(req)||!user(-1))return send({error:'免登录仅限已初始化的本机联调'},403)
   let id=-1,students=[]
@@ -835,6 +835,21 @@ const server=createServer(async(req,res)=>{
  }
  const classId=v.classId??1
  check(Number.isSafeInteger(classId)&&classroom(classId),'找不到这个班级')
+ if(path==='/issue-student'){
+  const name=limit(v.name??'',15).trim()
+  check(name,'请输入学生昵称')
+  const customLogin=limit(v.login??'',24).trim()
+  let login=customLogin
+  if(!login){for(let attempt=0;attempt<20;attempt++){login='student_'+token().slice(0,8);if(!db.prepare('SELECT id FROM users WHERE login=?').get(login))break;login=''}check(login,'暂时无法分配账号，请重试')}
+  // A cryptographically random, human-readable password; plaintext is returned to this
+  // authenticated teacher only once. create() stores the scrypt hash, never the plaintext.
+  const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'
+  const customPassword=limit(v.password??'',128)
+  const pw=customPassword||Array.from({length:12},()=>alphabet[randomInt(alphabet.length)]).join('')
+  const normalized=credentials({login})
+  const createdStudentId=create({login:normalized,name,password:pw},false,classId)
+  return send({...teacherState(id,classId),createdStudentId,issuedAccount:{login:normalized,password:pw,name}})
+ }
  if(path==='/preview-create'){
   check(session.preview&&previewRequest(req),'快速创建仅限本机教师联调')
   const name=limit(v.name,15).trim()
