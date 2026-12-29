@@ -40,3 +40,38 @@ dialog[data-kind="teacher-book"] .modal-page-visual{min-height:220px}
 @media(max-width:760px){.teacher-work-versions{grid-template-columns:1fr}.teacher-filter{min-height:40px;flex:1;padding:7px 9px}.teacher-filter b{padding:2px 5px}.teacher-book-pagination{gap:6px}.teacher-book-pagination label{flex-direction:column;gap:2px}}
 
 .teacher-feedback-box textarea{border:1px solid #c9d8e4;border-radius:8px;background:#fff;padding:10px 12px}.teacher-feedback-box textarea:focus-visible{outline:2px solid #307bb7;outline-offset:2px}
+
+/* Teacher-only detail viewing and presenter mode. Existing dashboard layout is unchanged. */
+.teacher-art-trigger{padding:0;border:0;background:transparent;width:100%;min-width:0;display:block;cursor:zoom-in;border-radius:6px;box-shadow:none}
+.teacher-art-trigger:hover{transform:none;filter:none;outline:2px solid #8eb4d8;outline-offset:2px}
+.detail-art .teacher-art-trigger{position:absolute;inset:0;height:100%}
+.ref-tile .teacher-art-trigger{width:100%}
+dialog.teacher-art-viewer{width:min(96vw,1260px);height:92dvh;max-width:none;max-height:96dvh;padding:16px;overflow:hidden}
+.teacher-art-viewer[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px}
+.teacher-art-viewer:fullscreen{width:100vw;height:100dvh;max-height:none;border-radius:0}
+.teacher-art-scroll{overflow:auto;background:#edf1f5;border-radius:8px;min-height:0}
+.teacher-art-stage{display:grid;place-items:center;min-width:100%;min-height:100%}
+.teacher-art-stage img{width:100%;height:100%;object-fit:contain;min-height:0;display:block}
+.teacher-art-toolbar{display:flex;justify-content:center;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px}
+.teacher-art-toolbar button{min-width:42px}
+.publication-intro{text-align:left!important;color:#64748b;font-size:14px}
+dialog[data-kind="publication-list"]{width:min(94vw,1000px)}
+.publication-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px}
+.publication-cover{height:170px;margin:8px 0;display:grid;place-items:center;background:#edf2f7;border-radius:8px;overflow:hidden}
+.publication-cover img{width:100%;height:100%;aspect-ratio:auto;object-fit:contain;margin:0;min-height:0}
+.publication-cover.publication-empty{color:#64748b;font-size:14px;text-align:center}
+.publication-title{display:block;overflow-wrap:anywhere;margin:6px 0 10px}
+body:has(main[data-portal=teacher]) dialog[data-kind="publication-stage"]{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:16px 28px;border:0;border-radius:0;background:#f1f5f9;overflow:hidden;box-shadow:none}
+dialog[data-kind="publication-stage"][open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px}
+.publication-stage-header,.publication-nav{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.publication-stage-header h2{font-size:clamp(16px,2.2vw,28px);color:#244c80}
+.publication-stage-header h2 span{font-size:.65em;color:#526782}
+.publication-stage-actions{display:flex;gap:8px;flex-shrink:0}
+.publication-page{min-height:0;min-width:0;container-type:size;display:grid;place-items:center;overflow:hidden}
+.publication-page .page-visual{width:min(100cqw,calc(100cqh * var(--page-ratio,1)));max-width:none;margin:0;border-radius:3px}
+.publication-nav{justify-content:center;font-size:16px}
+@media(max-width:650px){dialog.teacher-art-viewer{padding:9px}.teacher-art-toolbar{gap:5px}.publication-stage-header h2 span{display:block}.publication-stage-actions{flex-direction:column}body:has(main[data-portal=teacher]) dialog[data-kind="publication-stage"]{padding:10px}.publication-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.publication-cover{height:120px}}
+
+.teacher-art-stage{position:relative}.teacher-art-stage img{position:absolute;inset:0}.teacher-book-art-trigger .page-visual{margin:auto}.board-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+
+:root:fullscreen dialog.teacher-art-viewer{width:100vw;height:100dvh;max-height:none;border-radius:0}

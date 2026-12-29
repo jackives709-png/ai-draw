@@ -821,6 +821,110 @@ const stepTitle=(n,step)=>step.title==='绘本分镜'?'故事规划':step.title=
 let teacherFilter='all',teacherFilterContext='',teacherFeedbackBusy=false
 const teacherFeedbackDrafts=new Map()
 let teacherReviewContext=null,teacherBookContext=null
+
+/* Teacher image viewer: a separate modal keeps review context and scroll position intact. */
+function teacherArt(pic,student,caption,cls=''){
+ if(!pic)return ''
+ return '<button type="button" class="teacher-art-trigger '+cls+'" data-act="teacher-art" data-owner="'+student.id+'" data-pic="'+esc(pic)+'" data-caption="'+esc(caption)+'" aria-label="查看大图：'+esc(caption)+'" title="点击查看大图">'+img(pic,student.id)+'</button>'
+}
+let teacherArtViewer=null,teacherArtItems=[],teacherArtIndex=0,teacherArtZoom=1
+function openTeacherArt(trigger){
+ const owner=Number(trigger.dataset.owner),student=s.students.find(st=>st.id===owner)
+ if(!s.teacher||!student)return
+ teacherArtItems=[...modal.querySelectorAll('[data-act="teacher-art"]')].filter(b=>Number(b.dataset.owner)===owner).map(b=>({pic:b.dataset.pic,caption:b.dataset.caption,owner}))
+ teacherArtIndex=[...modal.querySelectorAll('[data-act="teacher-art"]')].filter(b=>Number(b.dataset.owner)===owner).indexOf(trigger)
+ if(trigger.dataset.bookPage){const x=modal.dataset.kind==='teacher-book'?teacherBookContext?.data:reader;if(x?.id===owner){teacherArtItems=x.pageOrder.filter(i=>x.pages[i]?.pic).map(i=>({pic:x.pages[i].pic,caption:label(i,x),owner,page:i}));teacherArtIndex=teacherArtItems.findIndex(a=>a.page===Number(trigger.dataset.bookPage))}}
+ if(teacherArtIndex<0)return
+ if(!teacherArtViewer){
+  teacherArtViewer=document.createElement('dialog')
+  teacherArtViewer.className='teacher-art-viewer'
+  teacherArtViewer.setAttribute('aria-label','学生作品大图')
+  teacherArtViewer.addEventListener('close',()=>{teacherExitFullscreen(teacherArtViewer);teacherArtItems=[];teacherArtViewer.replaceChildren();if(teacherArtViewer.returnFocus?.isConnected)teacherArtViewer.returnFocus.focus({preventScroll:true})})
+  teacherArtViewer.addEventListener('keydown',e=>{
+   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();turnTeacherArt(e.key==='ArrowLeft'?-1:1)}
+  })
+  document.body.append(teacherArtViewer)
+ }
+ teacherArtViewer.returnFocus=trigger
+ teacherArtZoom=1;renderTeacherArt()
+ if(!teacherArtViewer.open)teacherArtViewer.showModal()
+}
+function renderTeacherArt(){
+ const a=teacherArtItems[teacherArtIndex],student=s.students.find(st=>st.id===a?.owner)
+ if(!a||!student)return
+ teacherArtViewer.innerHTML='<div class="between teacher-art-heading"><div><h2>'+esc(student.name)+' · 原图查看</h2><small>'+esc(a.caption)+'</small></div>'+btn('×','teacher-art-close','round')+'</div><div class="teacher-art-scroll"><div class="teacher-art-stage">'+img(a.pic,a.owner)+'</div></div><div class="teacher-art-toolbar">'+btn('‹ 上一张','teacher-art-prev','plain')+'<span>'+ (teacherArtIndex+1)+' / '+teacherArtItems.length+'</span>'+btn('下一张 ›','teacher-art-next','plain')+btn('－','teacher-art-minus','plain')+'<span id="teacher-art-scale">适应窗口</span>'+btn('＋','teacher-art-plus','plain')+btn('全屏','teacher-art-full','plain')+'</div>'
+ teacherArtViewer.querySelector('[data-act="teacher-art-prev"]').disabled=teacherArtIndex===0
+ teacherArtViewer.querySelector('[data-act="teacher-art-next"]').disabled=teacherArtIndex===teacherArtItems.length-1
+ applyTeacherArtZoom()
+}
+function applyTeacherArtZoom(){
+ const stage=teacherArtViewer.querySelector('.teacher-art-stage')
+ stage.style.width=(teacherArtZoom*100)+'%';stage.style.height=(teacherArtZoom*100)+'%'
+ teacherArtViewer.querySelector('#teacher-art-scale').textContent=teacherArtZoom===1?'适应窗口':Math.round(teacherArtZoom*100)+'%'
+ teacherArtViewer.querySelector('[data-act="teacher-art-minus"]').disabled=teacherArtZoom<=1
+ teacherArtViewer.querySelector('[data-act="teacher-art-plus"]').disabled=teacherArtZoom>=4
+}
+function turnTeacherArt(n){const next=teacherArtIndex+n;if(next>=0&&next<teacherArtItems.length){teacherArtIndex=next;teacherArtZoom=1;renderTeacherArt()}}
+function teacherPageArt(x,i){const pic=x.pages[i]?.pic;if(!pic)return pageVisual(x,i);return '<button type="button" class="teacher-art-trigger teacher-book-art-trigger" data-act="teacher-art" data-owner="'+x.id+'" data-pic="'+esc(pic)+'" data-book-page="'+i+'" data-caption="'+esc(label(i,x))+'" title="点击查看原图" aria-label="查看'+esc(label(i,x))+'原图">'+pageVisual(x,i)+'</button>'}
+let teacherFullscreenOwner=null
+function teacherEnterFullscreen(el){if(!document.fullscreenElement&&document.documentElement.requestFullscreen){teacherFullscreenOwner=el;document.documentElement.requestFullscreen().catch(()=>{teacherFullscreenOwner=null;const b=el.querySelector('[data-act=publication-full],[data-act=teacher-art-full]');if(b){b.textContent='F11 全屏';b.title='浏览器限制自动全屏，请按键盘 F11'};toast('浏览器暂不允许自动全屏，可按 F11')})}}
+function teacherExitFullscreen(el){if(teacherFullscreenOwner===el){teacherFullscreenOwner=null;if(document.fullscreenElement===document.documentElement)document.exitFullscreen?.().catch(()=>{})}}
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)teacherFullscreenOwner=null})
+function teacherCloseArt(){teacherExitFullscreen(teacherArtViewer);teacherArtViewer?.close()}
+
+/* Presentation lists only completed submitted Lesson 7 books, never live drafts. */
+let publicationContext=null
+function publicationBook(student){
+ const submissions=Object.entries(student.stepWork||{}).filter(([key,w])=>/^7:\d+$/.test(key)&&w?.submitted?.book&&w.submitted.kind==='book').map(([,w])=>w.submitted).sort((a,b)=>(b.submittedAt||0)-(a.submittedAt||0))
+ for(const sub of submissions){
+  const book=teacherSnapshotBook(student,sub)
+  if(book&&book.pageOrder.length>=3&&book.pageOrder[0]===0&&book.pageOrder.at(-1)===backCover&&book.pageOrder.every(id=>!!book.pages[id].pic))return book
+ }
+ return null
+}
+function showPublication(){
+ if(!s.teacher||s.activeLesson!==8)return toast('请先切换到第八课')
+ publicationContext={classId:s.classId,students:s.students.map(st=>({id:st.id,name:st.name,book:publicationBook(st)}))}
+ renderPublication()
+}
+function renderPublication(){
+ if(!publicationContext||publicationContext.classId!==s.classId||s.activeLesson!==8)return modal.close()
+ teacherExitFullscreen(modal)
+ modal.dataset.kind='publication-list'
+ const rows=publicationContext.students,ready=rows.filter(st=>st.book).length
+ modal.innerHTML='<div class="between"><div><small>第 8 课 · 小小星球</small><h2>我的个人作品发布会</h2></div>'+btn('×','close','round')+'</div><p class="publication-intro">已准备 '+ready+' / '+rows.length+' 本正式绘本 · 建议每位小作者分享 5 分钟</p><div class="publication-grid">'+rows.map(st=>'<article class="review-card"><div class="between"><strong>'+esc(st.name)+'</strong><small class="student-state '+(st.book?'done':'idle')+'">'+(st.book?'可展示':'待提交')+'</small></div>'+(st.book?'<div class="publication-cover">'+img(st.book.pages[0].pic,st.id)+'</div><strong class="publication-title">'+esc(st.book.title)+'</strong>'+btn('开始展示','publication-start:'+st.id,'green full'):'<div class="publication-cover publication-empty">尚未提交完整绘本</div>')+'</article>').join('')+'</div>'+(!rows.length?'<p>本班还没有学生。</p>':'')+'<div class="task-actions">'+btn('刷新列表','publication-open','plain')+'</div>'
+ if(!modal.open)modal.showModal()
+}
+function startPublication(id){
+ const c=publicationContext,student=c?.students.find(st=>st.id===id)
+ if(!student?.book||c.classId!==s.classId||s.activeLesson!==8)return
+ c.active=id;c.index=0;renderPublicationPage()
+ teacherEnterFullscreen(modal)
+}
+function renderPublicationPage(){
+ const c=publicationContext,st=c?.students.find(st=>st.id===c.active)
+ if(!st?.book||c.classId!==s.classId||s.activeLesson!==8)return
+ const x=st.book,ids=x.pageOrder,i=ids[c.index]
+ modal.dataset.kind='publication-stage'
+ modal.innerHTML='<div class="publication-stage-header"><div><small>小小星球 · 个人作品发布会</small><h2>'+esc(x.title)+' <span>· '+esc(st.name)+' 小作者</span></h2></div><div class="publication-stage-actions">'+btn('全屏','publication-full','plain')+btn('结束展示','publication-back','plain')+'</div></div><div class="publication-page">'+pageVisual(x,i)+'</div><div class="publication-nav">'+btn('‹ 上一页','publication-prev','plain')+'<span>'+esc(label(i,x))+' · '+(c.index+1)+' / '+ids.length+'</span>'+btn('下一页 ›','publication-next','plain')+'</div>'
+ modal.querySelector('[data-act="publication-prev"]').disabled=c.index===0
+ modal.querySelector('[data-act="publication-next"]').disabled=c.index===ids.length-1
+ if(!modal.open)modal.showModal()
+}
+function turnPublication(offset){
+ const c=publicationContext,book=c?.students.find(st=>st.id===c.active)?.book
+ if(!book)return
+ const next=c.index+offset
+ if(next>=0&&next<book.pageOrder.length){c.index=next;renderPublicationPage()}
+}
+modal.addEventListener('keydown',e=>{
+ if(modal.dataset.kind==='publication-stage'&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();turnPublication(e.key==='ArrowLeft'?-1:1)}
+})
+modal.addEventListener('cancel',e=>{
+ if(modal.dataset.kind==='publication-stage'){e.preventDefault();renderPublication()}
+})
+modal.addEventListener('close',()=>{if(!modal.open){teacherExitFullscreen(modal);publicationContext=null}})
+
 function teacherSubmission(x){return x.completion?.slots&&x.completion.done!==x.completion.total?null:x.stepWork?.[stepKey()]?.submitted}
 function teacherNeedsCompletion(x){return !teacherSubmission(x)||!!x.submissionChanged||(x.completion?.slots&&x.completion.done!==x.completion.total)}
 function studentProgress(x){
@@ -860,7 +964,7 @@ function dashboard(){
  main.innerHTML='<div class="teacher-heading"><div class="class-select"><label class="class-picker-wrap">'+icon('users')+'<select id="class-picker" aria-label="切换班级">'+s.classes.map(room=>'<option value="'+room.id+'"'+(room.id===s.classId?' selected':'')+'>'+esc(room.name)+'</option>').join('')+'</select></label>'+btn(icon('gear')+' 班级管理','class-settings','plain')+'<small class="teacher-book-format">绘本 · '+esc(formatOf(s).name)+'</small></div></div>'+
  '<section class="card teaching-console"><div class="teaching-body"><div class="lesson-current"><span class="lesson-symbol">'+icon(isBookKind(s.step.kind)?'book':'image')+'</span><div><div class="lesson-index">第 '+lesson+' 课 · 环节 '+s.step.id+' / '+s.steps.length+'</div><h2>'+esc(stepTitle(lesson,s.step))+' <span class="lesson-kind">'+esc(kindNames[s.step.kind]||'练习')+'</span></h2></div></div><p class="current-task" title="'+esc(s.step.task||lessons[lesson-1].task)+'">'+esc(s.step.task||(s.step.id===1?lessons[lesson-1].task:'本环节尚未填写作业要求'))+'</p>'+
  '<div class="lesson-toolbar"><div class="lesson-actions">'+btn(icon('switch')+' 课程与备课','course-plan','plain')+btn('课程总览','course-overview','plain')+(next?btn('下一环节 ›','next-step:'+next.id):'')+'</div><div class="phase-segments" aria-label="全班课堂状态">'+['listen','practice'].map(p=>'<button data-act="phase:'+p+'" aria-pressed="'+(phase===p)+'" class="'+p+'">'+phaseName(p)+'</button>').join('')+'</div></div></div><div class="lesson-brand-art" aria-hidden="true"></div></section>'+
- '<section class="card student-board"><div class="student-board-head"><div class="board-title"><h2>学生进度</h2><span class="metric online-metric"><i class="online-dot on"></i> 在线 '+online+'/'+s.students.length+'</span><small id="sync" class="sr-only">每 5 秒同步</small></div><div class="board-summary">'+btn('查看作业','review-current','plain text-action')+'</div></div>'+
+ '<section class="card student-board"><div class="student-board-head"><div class="board-title"><h2>学生进度</h2><span class="metric online-metric"><i class="online-dot on"></i> 在线 '+online+'/'+s.students.length+'</span><small id="sync" class="sr-only">每 5 秒同步</small></div><div class="board-summary">'+btn('查看作业','review-current','plain text-action')+(lesson===8?btn('作品发布会','publication-open','green'):'' )+'</div></div>'+
  '<div class="teacher-filters" role="group" aria-label="学生状态筛选">'+[['all','全部'],['help','求助'],['unfinished','待完成'],['submitted','已交']].map(([key,text])=>'<button type="button" data-act="teacher-filter:'+key+'" aria-pressed="'+(teacherFilter===key)+'" class="teacher-filter '+(key==='help'&&counts.help?'teacher-filter-urgent':'')+'">'+text+' <b>'+counts[key]+'</b></button>').join('')+'</div>'+
  (list.length?'<div class="student-rows">'+list.map(x=>studentCard(x,lesson)).join('')+'</div>':s.students.length?'<div class="teacher-empty teacher-filter-empty"><p>'+(teacherFilter==='help'?'当前没有求助的学生':teacherFilter==='submitted'?'当前没有已交作业的学生':'当前没有待完成的学生')+'</p>'+btn('查看全部','teacher-filter:all','plain')+'</div>':'<div class="teacher-empty"><p>本班还没有学生</p>'+btn('添加学生','new','green')+'</div>')+'</section>'
  $('class-picker').onchange=switchClass
@@ -886,12 +990,12 @@ function studentCard(x,lesson){
  return '<button class="student-row '+(x.help?'needs-help':'')+'" data-act="student-lesson:'+x.id+'"><span class="student-id"><span class="student-number">'+ordinal+'</span><span><strong>'+esc(x.name)+'</strong><small><i class="online-dot '+(x.online?'on':'')+'"></i>'+(x.online?'在线':'离线')+'</small></span></span><span class="student-state '+st.tone+'">'+st.label+'</span><span class="row-open">›</span></button>'
 }
 function teacherFeedbackKey(student){return s.classId+':'+stepKey()+':'+student.id}
-function teacherWorkContent(student,work,submitted=false){
+function teacherWorkContent(student,work,submitted=false,workLabel='作品'){
  const pic=submitted?work?.pic:work?.history?.find(x=>x.id===work.selected)?.pic
  const refs=work?.refs||[]
  return '<div class="work-detail"><h3>提示词 / 答案</h3><p>'+esc(work?.prompt||'暂未填写')+'</p></div>'+
- (refs.length?'<h3>参考图</h3><div class="reference-strip">'+refs.map((path,i)=>'<div class="ref-tile">'+img(path,student.id)+'<span>参考图 '+(i+1)+'</span></div>').join('')+'</div>':'')+
- (pic?'<div class="detail-art">'+img(pic,student.id)+'</div>':'')
+ (refs.length?'<h3>参考图</h3><div class="reference-strip">'+refs.map((path,i)=>'<div class="ref-tile">'+teacherArt(path,student,(submitted?'已交作业 · ':'当前草稿 · ')+workLabel+' · 参考图 '+(i+1))+'<span>参考图 '+(i+1)+'</span></div>').join('')+'</div>':'')+
+ (pic?'<div class="detail-art">'+teacherArt(pic,student,(submitted?'已交作业 · ':'当前草稿 · ')+workLabel)+'</div>':'')
 }
 function teacherFeedbackForm(student){
  const draft=teacherFeedbackDrafts.get(teacherFeedbackKey(student))||{page:'',text:''}
@@ -934,7 +1038,7 @@ function teacherSlotContent(student,submitted=false){
   const w=student.stepWork?.[slotWorkKey(s.activeLesson,s.step.id,sl.id)]
   const current=submitted?w?.submitted:w
   const pending=student.pendingSlots?.includes(slotWorkKey(s.activeLesson,s.step.id,sl.id))
-  return '<section class="work-detail"><h3>'+esc(sl.label)+' <small>'+(pending?'生成中':w?.submitted?'已交':w?.selected?'待提交':'未完成')+'</small></h3>'+teacherWorkContent(student,current,submitted)+'</section>'
+  return '<section class="work-detail"><h3>'+esc(sl.label)+' <small>'+(pending?'生成中':w?.submitted?'已交':w?.selected?'待提交':'未完成')+'</small></h3>'+teacherWorkContent(student,current,submitted,sl.label)+'</section>'
  }).join('')
 }
 function showCourseOverview(){
@@ -990,7 +1094,7 @@ function showTeacherBook(page){
  if(!ids.includes(page))page=ids[0]
  const index=ids.indexOf(page)
  modal.dataset.kind='teacher-book'
- modal.innerHTML='<div class="between"><div><small>'+esc(x.name)+' · '+(c.formal?'已交作业':'当前草稿')+'</small><h2>'+esc(x.title)+'</h2></div><div class="teacher-book-top-actions">'+btn('‹ 返回','teacher-book-back','plain')+btn('×','close','round')+'</div></div><div class="modal-page-visual">'+pageVisual(x,page)+'</div><div class="teacher-book-pagination"><button type="button" class="plain" data-act="teacher-book-turn:'+neighboringPage(x,page,-1)+'"'+(index===0?' disabled':'')+'>‹ 上一页</button><label>跳转到<select id="teacher-book-page" aria-label="跳转到书页">'+ids.map(id=>'<option value="'+id+'"'+(id===page?' selected':'')+'>'+esc(label(id,x))+'</option>').join('')+'</select></label><button type="button" class="plain" data-act="teacher-book-turn:'+neighboringPage(x,page,1)+'"'+(index===ids.length-1?' disabled':'')+'>下一页 ›</button></div>'
+ modal.innerHTML='<div class="between"><div><small>'+esc(x.name)+' · '+(c.formal?'已交作业':'当前草稿')+'</small><h2>'+esc(x.title)+'</h2></div><div class="teacher-book-top-actions">'+btn('‹ 返回','teacher-book-back','plain')+btn('×','close','round')+'</div></div><div class="modal-page-visual">'+teacherPageArt(x,page)+'</div><div class="teacher-book-pagination"><button type="button" class="plain" data-act="teacher-book-turn:'+neighboringPage(x,page,-1)+'"'+(index===0?' disabled':'')+'>‹ 上一页</button><label>跳转到<select id="teacher-book-page" aria-label="跳转到书页">'+ids.map(id=>'<option value="'+id+'"'+(id===page?' selected':'')+'>'+esc(label(id,x))+'</option>').join('')+'</select></label><button type="button" class="plain" data-act="teacher-book-turn:'+neighboringPage(x,page,1)+'"'+(index===ids.length-1?' disabled':'')+'>下一页 ›</button></div>'
  $('teacher-book-page').onchange=e=>showTeacherBook(Number(e.currentTarget.value))
  if(!modal.open)modal.showModal()
 }
@@ -1038,7 +1142,7 @@ function showReview(lesson,step,backToPlan=false){
   const book=submitted?.book
   return '<article class="review-card '+(!submitted?'review-unsubmitted':'')+'"><div class="between"><strong>'+esc(st.name)+'</strong><small class="student-state '+(submitted?'done':'idle')+'">'+(submitted?'已提交':work?.prompt?'进行中':'未开始')+'</small></div>'+
    (current&&st.submissionChanged&&submitted?'<small class="teacher-review-changed">当前草稿有未提交修改</small>':'')+
-   (submitted?(submitted.pic?img(submitted.pic,st.id):'')+'<p>'+esc(book?.title||submitted.prompt||'')+'</p>'+(book&&Array.isArray(book.pages)?'<p class="muted">正文 '+esc(book.innerPages)+' 页</p>'+btn('翻看绘本','teacher-submitted-book:'+st.id,'plain full'):''):'<p class="teacher-empty-copy">还没有作业</p>')+
+   (submitted?(submitted.slots?.length?submitted.slots.map(sl=>teacherArt(sl.pic,st,'已交作业 · '+sl.label)).join(''):(submitted.pic?teacherArt(submitted.pic,st,'已交作业 · '+(book?'绘本封面':'作品')):''))+'<p>'+esc(book?.title||submitted.prompt||'')+'</p>'+(book&&Array.isArray(book.pages)?'<p class="muted">正文 '+esc(book.innerPages)+' 页</p>'+btn('翻看绘本','teacher-submitted-book:'+st.id,'plain full'):''):'<p class="teacher-empty-copy">还没有作业</p>')+
    (current&&!submitted?btn('查看学生进度','student-lesson:'+st.id,'plain full'):'')+'</article>'
  }).join('')+'</div>'
  if(!modal.open)modal.showModal()
@@ -1074,7 +1178,7 @@ function book(x,i){
  reader=x
  if(!x.pageOrder.includes(i))i=x.pageOrder[0]
  const p=x.pages[i]
- modal.innerHTML='<div class="between"><h2>'+esc(x.title)+'</h2>'+btn('×','close','round')+'</div><div class="modal-page-visual">'+pageVisual(x,i)+'</div><div class="between">'+btn('‹ 上一页','turn:'+neighboringPage(x,i,-1))+'<b>'+label(i,x)+'</b>'+btn('下一页 ›','turn:'+neighboringPage(x,i,1))+'</div>'
+ modal.innerHTML='<div class="between"><h2>'+esc(x.title)+'</h2>'+btn('×','close','round')+'</div><div class="modal-page-visual">'+(s.teacher?teacherPageArt(x,i):pageVisual(x,i))+'</div><div class="between">'+btn('‹ 上一页','turn:'+neighboringPage(x,i,-1))+'<b>'+label(i,x)+'</b>'+btn('下一页 ›','turn:'+neighboringPage(x,i,1))+'</div>'
  if(!modal.open)modal.showModal()
 }
 function fields(newPass,reset=false){
@@ -1266,7 +1370,7 @@ document.onclick=async e=>{
  if(a==='change-credentials')return studentCredentialsForm()
  if(a==='formal-password'){location.assign('/student/?login=1&fresh=1');return}
  if(a==='clipboard'){try{await navigator.clipboard.writeText($('message').value);b.textContent='已复制'}catch{$('message').select();b.textContent='请手动复制'}return}
- if(a==='close'){if(uploading)return;return modal.close()}
+ if(a==='close'){if(uploading)return;teacherExitFullscreen(modal);return modal.close()}
  if(a==='book-length')return bookLengthForm()
  if(a==='character-library')return openCharacterLibrary()
  if(a==='cast-mode'||a==='cast-role'){
@@ -1303,6 +1407,18 @@ document.onclick=async e=>{
  if(a==='read')return book(s,s.page)
  if(a==='turn')return book(reader,n)
  if(a==='book'){const student=s.students.find(x=>x.id===n);return book(student,student.page)}
+ if(a==='teacher-art'&&s.teacher)return openTeacherArt(b)
+ if(a==='teacher-art-close'&&s.teacher)return teacherCloseArt()
+ if(a==='teacher-art-prev'&&s.teacher)return turnTeacherArt(-1)
+ if(a==='teacher-art-next'&&s.teacher)return turnTeacherArt(1)
+ if((a==='teacher-art-minus'||a==='teacher-art-plus')&&s.teacher){teacherArtZoom=Math.max(1,Math.min(4,teacherArtZoom+(a==='teacher-art-plus' ? .5 : -.5)));return applyTeacherArtZoom()}
+ if(a==='teacher-art-full'&&s.teacher)return teacherEnterFullscreen(teacherArtViewer)
+ if(a==='publication-open'&&s.teacher){s=await api('state');dashboard();return showPublication()}
+ if(a==='publication-start'&&s.teacher)return startPublication(n)
+ if(a==='publication-prev'&&s.teacher)return turnPublication(-1)
+ if(a==='publication-next'&&s.teacher)return turnPublication(1)
+ if(a==='publication-full'&&s.teacher)return teacherEnterFullscreen(modal)
+ if(a==='publication-back'&&s.teacher)return renderPublication()
  if(a==='teacher-filter'&&s.teacher){if(['all','help','unfinished','submitted'].includes(v)){teacherFilter=v;dashboard()}return}
  if(a==='teacher-draft-book'&&s.teacher)return openTeacherBook(s.students.find(st=>st.id===n),false)
  if(a==='teacher-submitted-book'&&s.teacher)return openTeacherBook(s.students.find(st=>st.id===n),true)
@@ -1473,9 +1589,9 @@ async function init(){
  try{
  if(s.teacher){
   const liveDetail=modal.open&&modal.dataset.kind==='detail',detailId=Number(modal.dataset.student)
-  if((modal.open&&!liveDetail)||switchingLesson||switchingClass||teacherFeedbackBusy)return
+  if(teacherArtViewer?.open||(modal.open&&!liveDetail)||switchingLesson||switchingClass||teacherFeedbackBusy)return
   const before=s,latest=await api()
-  if(s===before&&!switchingLesson&&!switchingClass&&!teacherFeedbackBusy&&(!modal.open||modal.dataset.kind==='detail')&&JSON.stringify(latest)!==JSON.stringify(s)){
+  if(!teacherArtViewer?.open&&s===before&&!switchingLesson&&!switchingClass&&!teacherFeedbackBusy&&(!modal.open||modal.dataset.kind==='detail')&&JSON.stringify(latest)!==JSON.stringify(s)){
    s=latest;dashboard()
    if(modal.open&&modal.dataset.kind==='detail'&&!$('teacher-feedback-form')?.contains(document.activeElement))showStudentLesson(s.students.find(x=>x.id===detailId))
   }
