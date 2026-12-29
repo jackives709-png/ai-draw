@@ -79,13 +79,45 @@ function renderExpo(){
  const card=panel(expoBook.title+' · '+expoBook.name)
  const page=expoBook.pages[expoIndex];if(!page){ws.append(card);return}
  const picture=el('div',undefined,'art-view')
- if(page.pic){const img=el('img');img.alt='绘本插画';picture.append(img);media('expo/art/'+expoOwner+'/'+page.page,img)}
+ if(page.template)picture.append(expoTemplate(page))
+ else if(page.pic){const img=el('img');img.alt='绘本插画';picture.append(img);media('expo/art/'+expoOwner+'/'+page.page,img)}
  else picture.append(el('p','这一页还没有插画','muted'))
- const nav=add(el('div',undefined,'bar'),button('上一页',async()=>{expoIndex=Math.max(0,expoIndex-1);renderExpo()}),el('span',(expoIndex+1)+' / '+expoBook.pages.length),button('下一页',async()=>{expoIndex=Math.min(expoBook.pages.length-1,expoIndex+1);renderExpo()}))
- add(card,picture,el('p',page.text||'（暂无文字）'),nav)
+ const labels={cover:'封面',endpaper:'环衬',title:'扉页',inner:'正文',dedication:'寄语',back:'封底'}
+ const previous=button('上一页',async()=>{expoIndex--;renderExpo()}),next=button('下一页',async()=>{expoIndex++;renderExpo()})
+ previous.disabled=expoIndex===0;next.disabled=expoIndex===expoBook.pages.length-1
+ const nav=add(el('div',undefined,'bar'),previous,el('span',(labels[page.kind]||'')+' · '+(expoIndex+1)+' / '+expoBook.pages.length),next)
+ add(card,picture)
+ if(!page.template&&!page.integrated)add(card,el('p',page.text||'（暂无文字）','expo-story-text'))
+ add(card,nav)
  if(page.recorded){const audio=el('audio');audio.controls=true;card.append(audio);media('expo/audio/'+expoOwner+'/'+page.page,audio)}
  else add(card,el('p','这一页还没有录音。','muted'))
  ws.append(card)
+}
+function expoTemplate(page){
+ const t=page.template,node=el('article',undefined,'expo-sheet expo-'+page.kind)
+ if(page.kind==='endpaper'){
+  if(/^#[a-f0-9]{6}$/i.test(t.color||''))node.style.backgroundColor=t.color
+ }else if(page.kind==='title'){
+  add(node,el('h3','关于小作者'),el('p',t.penName||'小作者','expo-author'))
+  if(t.age)add(node,el('p','年龄：'+t.age+(String(t.age).includes('岁')?'':'岁')))
+  if(t.dream)add(node,el('p','梦想：'+t.dream))
+  if(t.inspiration)add(node,el('p',t.inspiration,'expo-template-copy'))
+ }else if(page.kind==='dedication'){
+  add(node,el('h3','小作者寄语'),el('p',t.message||'','expo-template-copy'))
+ }else if(page.kind==='back'){
+  add(node,el('p',t.synopsis||'','expo-template-copy'))
+ }
+ const count=Math.min(page.kind==='title'?2:1,Array.isArray(page.templatePics)?page.templatePics.length:Number(!!page.pic))
+ if(count){
+  const gallery=el('div',undefined,'expo-template-art')
+  for(let n=1;n<=count;n++){
+   const img=el('img');img.alt=n===1?'绘本插画':'配角插画';gallery.append(img)
+   media('expo/art/'+expoOwner+'/'+page.page+(n===2?'/2':''),img)
+  }
+  node.append(gallery)
+ }
+ if(page.kind==='back')node.append(el('small','小小星球 · 小作者绘本','expo-brand'))
+ return node
 }
 function renderCurriculum(){
  clear();const p=panel(state.course);add(p,el('p',state.configured?'已配置外部素材目录。':'尚未配置本机课件目录（CLASS_CURRICULUM_ROOT），索引仍可使用。','muted'))

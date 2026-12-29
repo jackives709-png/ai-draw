@@ -15,7 +15,62 @@ let token=sessionStorage.getItem(sessionName),book,index=0,muted=false,recording
 function notice(message){el('reader-status').textContent=message}
 const paperRatios={square:1,a4portrait:210/297,a4landscape:297/210,landscape43:4/3,landscape169:16/9}
 const pageRatio=()=>paperRatios[book?.bookFormat]||1
-function pageName(page){return page.kind==='cover'?'封面':page.kind==='back'?'封底':'第 '+(page.number??book.pages.indexOf(page))+' 页'}
+const newEdition=()=>book?.bookSchema===16
+const specialKinds={cover:'封面',endpaper:'环衬',title:'扉页',dedication:'寄语',back:'封底'}
+function pageName(page){
+ const special=specialKinds[page.kind]
+ if(newEdition())return '第 '+(page.number??(book.pages.indexOf(page)+1))+' 页'+(special?' · '+special:'')
+ return special||'第 '+(page.number??book.pages.indexOf(page))+' 页'
+}
+function isTemplatePage(page){return page&&page.template&&typeof page.template==='object'&&['endpaper','title','dedication','back'].includes(page.kind)}
+function pagePictures(page){return [...new Set((isTemplatePage(page)?[...(Array.isArray(page.templatePics)?page.templatePics:[]),page.pic]:[page.pic]).filter(x=>typeof x==='string'&&x))].slice(0,page.kind==='title'?2:1)}
+function templateColor(value){return typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)?value:'#e5eee2'}
+function node(tag,name,text){const n=document.createElement(tag);n.className=name;if(text!==undefined)n.textContent=text;return n}
+function templateLayout(page,owner){
+ const t=page.template||{},kind=page.kind
+ const wrap=node('span','template-renderer template-'+kind)
+ if(kind!=='endpaper'){
+  const lines=kind==='title'?[t.penName||owner.name,t.age,t.dream,t.inspiration].filter(Boolean):[(kind==='dedication'?t.message:t.synopsis)||page.text]
+  const chars=lines.reduce((sum,line)=>sum+String(line||'').length,0)
+  const density=kind==='title'&&pagePictures(page).length?Math.min(1,Math.sqrt(96/Math.max(96,chars))):Math.min(1,Math.sqrt(170/Math.max(170,chars)))
+  const factor=Math.min(1,Math.sqrt(1/(paperRatios[owner.bookFormat]||1)))*density
+  wrap.style.setProperty('--template-fs',(3.6*factor).toFixed(2)+'cqw')
+  wrap.style.setProperty('--template-heading-fs',(6*factor).toFixed(2)+'cqw')
+ }
+ let pictures
+ if(kind==='endpaper')wrap.style.setProperty('--template-color',templateColor(t.color))
+ else {
+  const copy=node('span','template-copy')
+  const heading=node('span','template-heading',kind==='title'?'关于小作者':kind==='dedication'?'小作者寄语':'关于这本书')
+  copy.append(heading)
+  if(kind==='title'){
+   const name=t.penName||owner.name||''
+   const age=String(t.age??'').trim(),dream=String(t.dream??'').trim()
+   if(name)copy.append(node('span','template-field','笔名：'+name))
+   if(age)copy.append(node('span','template-field','年龄：'+age+(age.endsWith('岁')?'':'岁')))
+   if(dream)copy.append(node('span','template-field','梦想：'+dream))
+   if(t.inspiration)copy.append(node('span','template-body',String(t.inspiration)))
+  }else copy.append(node('span','template-body',String((kind==='dedication'?t.message:t.synopsis)||page.text||'')))
+  wrap.append(copy)
+ }
+ const urls=pagePictures(page)
+ if(urls.length){
+  pictures=node('span','template-pictures'+(urls.length>1?' pair':''))
+  wrap.append(pictures);wrap.classList.add('with-art')
+ }
+ if(kind==='back')wrap.append(node('small','template-brand','小小星球'))
+ return {wrap,pictures,urls}
+}
+function attachPageImage(target,path,alt=''){
+ const picture=document.createElement('img');picture.alt=alt
+ function reveal(src){if(!src)return;picture.src=src;target.append(picture)}
+ if(path.startsWith('/art/')){
+  const entry=cacheMedia(images,path.slice(1))
+  if(entry.url)reveal(entry.url)
+  else entry.ready.then(src=>{if(target.isConnected)reveal(src)})
+ }else reveal(path)
+}
+
 const currentPage=()=>book.pages[index]
 const playbackActive=()=>!voice.paused&&!voice.ended
 
@@ -58,6 +113,7 @@ function stopMicrophone(){
 }
 
 function showLogin(message=''){
+ if(el('publication-dialog')?.open)el('publication-dialog').close()
  cleanupPrint()
  readerMode='reading'
  token=null
@@ -102,7 +158,7 @@ function prefetch(){
  const nearby=book.pages.slice(Math.max(0,index-3),index+4)
  const art=new Set(),audio=new Set()
  for(const page of nearby){
-  if(page.pic.startsWith('/art/'))art.add(page.pic.slice(1))
+  for(const pic of pagePictures(page))if(pic.startsWith('/art/'))art.add(pic.slice(1))
   if(page.recorded)audio.add('audio/'+page.page)
  }
  trimCache(images,art)
@@ -112,9 +168,21 @@ function prefetch(){
 }
 
 function spreadAt(position){
- if(narrow.matches||book.pages[position].kind!=='inner')return [position]
+ const p=book.pages[position]
+ if(!p||narrow.matches)return [position]
+ if(newEdition()){
+  if(position===0||position===book.pages.length-1)return [position]
+  const first=position%2===0?position-1:position
+  return first+1<book.pages.length-1?[first,first+1]:[first]
+ }
+ if(p.kind!=='inner')return [position]
  const first=position%2===0?position-1:position
  return book.pages[first+1]?.kind==='inner'?[first,first+1]:[first]
+}
+function turnDestination(direction){
+ if(!newEdition()||narrow.matches||readerMode==='recording')return index+direction
+ const visible=spreadAt(index)
+ return direction>0?visible.at(-1)+1:visible[0]-1
 }
 
 function makeLeaf(position){
@@ -124,6 +192,14 @@ function makeLeaf(position){
  leaf.dataset.position=position
  leaf.setAttribute('aria-label',pageName(page))
  leaf.setAttribute('aria-current',position===index?'page':'false')
+ if(isTemplatePage(page)){
+  leaf.classList.add('template-leaf')
+  const {wrap,pictures,urls}=templateLayout(page,book)
+  for(const path of urls)attachPageImage(pictures,path,pageName(page)+'插画')
+  leaf.append(wrap)
+  leaf.append(node('span','leaf-number',pageName(page)))
+  return leaf
+ }
  const words=document.createElement('span')
  words.className='leaf-text'
  words.textContent=page.kind==='cover'?book.title:page.text||(page.kind==='back'?'读完啦':'这一页还在创作中')
@@ -191,15 +267,17 @@ function drawControls(){
  el('reading-mode').disabled=Boolean(recording)||saving.size>0||exporting
  el('recording-mode').disabled=Boolean(recording)||saving.size>0||exporting
  el('export-book').disabled=Boolean(recording)||saving.size>0||exporting
- el('export-book').textContent=exporting?'正在准备绘本…':'导出绘本'
+ el('export-book').textContent=exporting?'正在准备绘本…':'导出 PDF'
+ el('share-book').disabled=Boolean(recording)||saving.size>0||exporting
+ el('download-audio-book').disabled=Boolean(recording)||saving.size>0||exporting
  el('logout').disabled=Boolean(recording)||saving.size>0||exporting
 
  el('page-name').textContent=pageName(page)
- el('page-position').textContent='正文共 '+book.pages.filter(p=>p.kind==='inner').length+' 页'
+ el('page-position').textContent=newEdition()?'全书 '+book.pages.length+' 页 · 正文 '+book.pages.filter(p=>p.kind==='inner').length+' 页':'正文共 '+book.pages.filter(p=>p.kind==='inner').length+' 页'
  el('page-jump').value=String(index)
  el('page-jump').disabled=Boolean(recording)
- el('previous').disabled=index===0||Boolean(recording)
- el('next').disabled=index===book.pages.length-1||Boolean(recording)
+ el('previous').disabled=turnDestination(-1)<0||Boolean(recording)
+ el('next').disabled=turnDestination(1)>=book.pages.length||Boolean(recording)
  el('open-cover').hidden=index!==0
  el('open-cover').disabled=Boolean(recording)
  el('play').hidden=!inRecording&&!page.recorded
@@ -213,7 +291,7 @@ function drawControls(){
  el('preview').textContent=playbackActive()&&playingDraft?'暂停试听':'试听'
  el('save').disabled=saving.has(page.page)
  el('save').textContent=saving.has(page.page)?'正在保存…':'保存录音'
- el('transcript').hidden=!page.pic||!page.text||(!inRecording&&(page.integrated||['bottom','top','cover'].includes(page.layout)))
+ el('transcript').hidden=isTemplatePage(page)||!page.pic||!page.text||(!inRecording&&(page.integrated||['bottom','top','cover'].includes(page.layout)))
  el('page-text').textContent=page.text
 }
 
@@ -352,7 +430,8 @@ async function saveRecording(){
 
 function openBook(data,{preserve=false}={}){
  const current=preserve&&book?currentPage()?.page:null,previous=index
- book=data
+ book={...data,pages:data.pages.map(p=>({...p,text:String(p.text??''),pic:typeof p.pic==='string'?p.pic:''}))}
+ bookStage.classList.toggle('fixed-edition',newEdition())
  const found=current===null?-1:book.pages.findIndex(p=>p.page===current)
  index=preserve?(found>=0?found:Math.min(previous,book.pages.length-1)):0
  document.title=book.title+' · 小小星球 · 有声绘本'
@@ -403,8 +482,8 @@ el('logout').addEventListener('click',async()=>{
 el('reading-mode').addEventListener('click',()=>setReaderMode('reading'))
 el('recording-mode').addEventListener('click',()=>setReaderMode('recording'))
 el('export-book').addEventListener('click',()=>void exportBook())
-el('previous').addEventListener('click',()=>navigate(index-1))
-el('next').addEventListener('click',()=>navigate(index+1))
+el('previous').addEventListener('click',()=>navigate(turnDestination(-1)))
+el('next').addEventListener('click',()=>navigate(turnDestination(1)))
 el('open-cover').addEventListener('click',()=>navigate(1))
 el('page-jump').addEventListener('change',event=>navigate(Number(event.target.value)))
 el('mute').addEventListener('click',()=>setMuted(!muted))
@@ -427,16 +506,16 @@ bookStage.addEventListener('pointerup',event=>{
  if(gesture?.id!==event.pointerId)return
  const dx=event.clientX-gesture.x,dy=event.clientY-gesture.y
  gesture=null
- if(Math.abs(dx)>48&&Math.abs(dx)>Math.abs(dy)*1.5){draggedAt=Date.now();navigate(index+(dx<0?1:-1))}
+ if(Math.abs(dx)>48&&Math.abs(dx)>Math.abs(dy)*1.5){draggedAt=Date.now();navigate(turnDestination(dx<0?1:-1))}
 })
 document.addEventListener('keydown',event=>{
  if(!book||event.target.closest('input,select,textarea')||event.altKey||event.ctrlKey||event.metaKey)return
  if(event.key==='ArrowLeft'||event.key==='ArrowRight'){
   event.preventDefault()
-  navigate(index+(event.key==='ArrowLeft'?-1:1))
+  navigate(turnDestination(event.key==='ArrowLeft'?-1:1))
  }
 })
-narrow.addEventListener('change',()=>{if(book)drawSpread()})
+narrow.addEventListener('change',()=>{if(book){drawSpread();drawControls()}})
 window.addEventListener('beforeunload',event=>{if(recording||saving.size||drafts.size){event.preventDefault();event.returnValue=''}})
 window.addEventListener('pagehide',()=>{stopMicrophone();stopPlayback();cleanupPrint()})
 window.addEventListener('afterprint',cleanupPrint)
@@ -469,6 +548,19 @@ async function makePrintPage(page,snapshot,asset,position){
  sheet.className='print-sheet'
  sheet.dataset.pageId=String(page.page)
  sheet.dataset.kind=page.kind
+ if(isTemplatePage(page)){
+  sheet.classList.add('print-template')
+  const {wrap,pictures,urls}=templateLayout(page,snapshot)
+  for(const path of urls){
+   const picture=document.createElement('img')
+   picture.alt='';picture.src=await asset.get(path)
+   await picture.decode()
+   if(!picture.naturalWidth)throw Error('插画暂时无法加载，请重试。')
+   pictures.append(picture)
+  }
+  sheet.append(wrap)
+  return sheet
+ }
  const layout=['bottom','top','pure','cover'].includes(page.layout)?page.layout:page.pic?'legacy':page.kind==='cover'?'cover':'text-only'
  sheet.classList.add('print-'+layout);if(page.integrated)sheet.classList.add('integrated-print')
  const textElement=document.createElement('div')
@@ -501,7 +593,7 @@ async function exportBook(){
   const assets=new Map()
   const target=el('print-book')
   for(const page of snapshot.pages){
-   if(page.pic&&!assets.has(page.pic))assets.set(page.pic,exportPicture(page.pic))
+   for(const pic of pagePictures(page))if(!assets.has(pic))assets.set(pic,exportPicture(pic))
   }
   // Wait for every request, even on partial failure, before releasing object URLs.
   const results=await Promise.allSettled([...assets.values()])
@@ -509,7 +601,7 @@ async function exportBook(){
   if(session!==token||!book||!exporting)throw Error('请重新打开绘本。')
   const pages=[]
   for(const [position,page] of snapshot.pages.entries()){
-   try{pages.push(await makePrintPage(page,snapshot,assets.get(page.pic),position))}
+   try{pages.push(await makePrintPage(page,snapshot,isTemplatePage(page)?assets:assets.get(page.pic),position))}
    catch(error){throw Error(pageName(page)+'的插画无法加载，请重试。')}
   }
   if(session!==token||!book||!exporting)throw Error('请重新打开绘本。')
@@ -526,6 +618,106 @@ async function exportBook(){
   // Keep prepared images until that event (or a subsequent export/page exit).
  }catch(error){cleanupPrint();if(book)notice(error.message)}
 }
+
+/* Explicitly confirmed snapshot sharing and portable HTML; never publish unsaved drafts. */
+let publicationMode='',publicationMeta=null,publicationBusy=false
+const pubDialog=el('publication-dialog')
+function publicationMessage(message){el('publication-message').textContent=message}
+function showPublicationMeta(meta){
+ publicationMeta=meta
+ const local=!meta.publicBase
+ el('publication-summary').textContent=meta.title+' · '+meta.pages+' 页（已保存 '+meta.recorded+' 页录音）'+(meta.bytes?' · 约 '+Math.max(1,Math.ceil(meta.bytes/1024/1024))+' MB 原始素材':'')
+ const canCreate=meta.ready&&!drafts.size
+ el('publication-reason').textContent=drafts.size?'还有未保存录音，请先返回录音模式保存。':meta.ready?(meta.recorded<meta.pages?'部分书页没有录音，仍可手动翻阅。':'全部书页已保存录音。'):meta.reason
+ el('publication-consent').disabled=!canCreate
+ el('publication-consent').checked=false
+ el('publication-confirm').disabled=true
+ el('publication-confirm').textContent=publicationMode==='share'?(meta.share?'确认生成新链接':'确认生成链接'):'确认下载 HTML'
+ el('publication-copy-wrap').hidden=publicationMode!=='share'||!meta.share
+ el('publication-offline-help').hidden=publicationMode!=='download'
+ el('publication-online-help').hidden=publicationMode!=='share'
+ el('publication-online-help').textContent=local?'当前为本机预览，生成的地址只能在此环境测试。等平台配置正式 HTTPS 网址后才能分享给亲友。':'持链接者无需登录即可阅读和收听。新链接有效期30天，可随时撤销；重新生成会使旧链接失效。'
+ el('publication-label').textContent=publicationMode==='share'?'我已获得家长同意，确认将此最终绘本（含作者简介）、笔名与已保存录音分享给持链接的人。':'我已获得家长同意，确认导出含笔名、作者简介、插画和已保存录音的绘本文件。'
+ if(publicationMode==='share'&&meta.share){
+  const url=new URL(meta.share.path,meta.publicBase||location.origin).href
+  el('publication-url').value=url;el('publication-preview-link').href=url
+  el('publication-expiry').textContent=(local?'本机测试链接 · ':'有效期至 ')+new Date(meta.share.expiresAt).toLocaleString()
+ }else{
+  el('publication-url').value='';el('publication-preview-link').removeAttribute('href');el('publication-expiry').textContent=''
+ }
+}
+async function openPublicationDialog(mode){
+ if(!book||exporting||recording||saving.size)return
+ stopPlayback();exporting=true;publicationMode=mode;publicationMeta=null;publicationBusy=true;drawControls()
+ el('publication-heading').textContent=mode==='share'?'分享有声绘本':'下载有声绘本'
+ el('publication-summary').textContent='正在检查已保存的绘本和录音…'
+ el('publication-reason').textContent='';el('publication-consent').checked=false;el('publication-consent').disabled=true;el('publication-confirm').disabled=true
+ el('publication-copy-wrap').hidden=true;el('publication-online-help').hidden=true;el('publication-offline-help').hidden=true
+ el('publication-close').disabled=true;publicationMessage('')
+ pubDialog.showModal()
+ try{const meta=await request('publication-info');if(pubDialog.open&&book)showPublicationMeta(meta)}
+ catch(e){if(pubDialog.open)publicationMessage(e.message)}
+ finally{publicationBusy=false;el('publication-close').disabled=false}
+}
+function closePublicationDialog(){
+ if(publicationBusy)return
+ if(pubDialog.open)pubDialog.close()
+ publicationMeta=null;exporting=false;drawControls()
+}
+function publicationLock(value){
+ publicationBusy=value
+ el('publication-close').disabled=value
+ el('publication-confirm').disabled=value||!publicationMeta?.ready||!el('publication-consent').checked||Boolean(drafts.size)
+ el('publication-consent').disabled=value||!publicationMeta?.ready||Boolean(drafts.size)
+ el('publication-copy').disabled=value
+ el('publication-revoke').disabled=value
+}
+async function confirmBookPublication(){
+ if(publicationBusy||!publicationMeta?.ready||!el('publication-consent').checked||drafts.size||!book)return
+ publicationLock(true)
+ publicationMessage(publicationMode==='share'?'正在保存固定版本，请稍等…':'正在打包全部插画与录音，请稍等…')
+ try{
+  const body={confirmed:true,version:publicationMeta.version}
+  if(publicationMode==='share'){
+   const response=await request('publication-share',{body})
+   showPublicationMeta({...publicationMeta,...response})
+   publicationMessage(response.publicBase?'分享链接已生成，可以选择复制给亲友。尚未自动发送给任何人。':'本机测试链接已生成。尚未配置外网网址，请勿当作外网分享地址。')
+  }else{
+   const blob=await request('publication-download',{body,media:true})
+   const url=URL.createObjectURL(blob),a=document.createElement('a')
+   a.href=url;a.download=(publicationMeta.title||'我的绘本').replace(/[\\/:*?"<>|]/g,'_')+'-有声绘本.html';a.click()
+   setTimeout(()=>URL.revokeObjectURL(url),60000)
+   el('publication-consent').checked=false
+   publicationMessage('下载已开始。将 HTML 文件保存后，用浏览器打开即可离线翻页、收听录音。')
+  }
+ }catch(e){
+  publicationMessage(e.message)
+  if(book&&pubDialog.open&&e.message.includes('已更新')){try{showPublicationMeta(await request('publication-info'));publicationMessage('内容已经更新，请再次检查并确认。')}catch(err){publicationMessage(err.message)}}
+ }finally{publicationLock(false)}
+}
+async function revokePublication(){
+ if(publicationBusy||!publicationMeta?.share||!book)return
+ if(!confirm('撤销后，已分享的旧链接将无法再次打开。已经下载的文件不能被撤回。确认撤销？'))return
+ publicationLock(true)
+ try{await request('publication-revoke',{body:{path:publicationMeta.share.path}});showPublicationMeta({...publicationMeta,share:null});publicationMessage('分享链接已撤销。')}
+ catch(e){publicationMessage(e.message)}
+ finally{publicationLock(false)}
+}
+el('publication-consent').addEventListener('change',()=>{el('publication-confirm').disabled=publicationBusy||!publicationMeta?.ready||!el('publication-consent').checked||Boolean(drafts.size)})
+el('publication-close').addEventListener('click',closePublicationDialog)
+el('publication-confirm').addEventListener('click',()=>void confirmBookPublication())
+el('publication-revoke').addEventListener('click',()=>void revokePublication())
+el('publication-copy').addEventListener('click',async()=>{
+ if(!publicationMeta?.share||publicationBusy)return
+ const input=el('publication-url')
+ try{await navigator.clipboard.writeText(input.value);publicationMessage(publicationMeta.publicBase?'链接已复制。':'本机测试链接已复制，暂不可外网访问。')}
+ catch{input.focus();input.select();publicationMessage('已选中链接，请按 Ctrl+C 或长按复制。')}
+})
+pubDialog.addEventListener('cancel',event=>{if(publicationBusy)event.preventDefault()})
+pubDialog.addEventListener('close',()=>{if(!pubDialog.open){publicationMeta=null;exporting=false;drawControls()}})
+el('share-book').addEventListener('click',()=>void openPublicationDialog('share'))
+el('download-audio-book').addEventListener('click',()=>void openPublicationDialog('download'))
+
 async function startReader(){
  try{
   const info=await request('info')

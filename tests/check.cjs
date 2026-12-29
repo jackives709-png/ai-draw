@@ -1,5 +1,6 @@
 const {spawn}=require('node:child_process'),assert=require('node:assert/strict')
-const p=spawn(process.execPath,['server.mjs'],{cwd:require('path').resolve(__dirname,'../backend'),env:{...process.env,CLASS_DATA:require('fs').mkdtempSync(require('path').join(require('os').tmpdir(),'class-test-')),PORT:'0',OPEN_CLASS:'0',CLASS_USE_LESSON_KEY:'0',CLASS_LOCAL_PREVIEW:'0',IMAGE_API_KEY:'',IMAGE_KEY_FILE:''}})
+const dir=require('fs').mkdtempSync(require('path').join(require('os').tmpdir(),'class-test-'))
+const p=spawn(process.execPath,['server.mjs'],{cwd:require('path').resolve(__dirname,'../backend'),env:{...process.env,CLASS_DATA:dir,PORT:'0',OPEN_CLASS:'0',CLASS_USE_LESSON_KEY:'0',CLASS_LOCAL_PREVIEW:'0',IMAGE_API_KEY:'',IMAGE_KEY_FILE:''}})
 p.stderr.pipe(process.stderr)
 ;(async()=>{
 const base=await new Promise(r=>p.stdout.once('data',d=>r(d.toString().trim())))
@@ -12,7 +13,7 @@ teacherKey=t;assert.ok(t)
 assert.ok((await request('setup',child)).error)
 assert.equal((await request('state',{},t)).students.length,0)
 assert.ok((await request('create',child)).error)
-assert.equal((await request('create',child,t)).students.length,1)
+assert.equal((await request('create',child,t)).students.length,1);require('./legacy-book-fixture.cjs')(dir,child.login)
 assert.ok((await request('create',child,t)).error)
 assert.ok((await request('login',{...child,password:'badpassword'})).error)
 const k=(await request('login',child)).key
@@ -284,7 +285,7 @@ await request('logout',{},k2)
 assert.ok((await request('state',{},k2)).error)
 // Unified character -> outline -> page composition -> reader, on a new isolated pupil.
 const bookChild={login:'book_flow_student',password:'test-only-456',name:'绘本测试'}
-await request('create',bookChild,t)
+await request('create',bookChild,t);require('./legacy-book-fixture.cjs')(dir,bookChild.login)
 const bk=(await request('login',bookChild)).key
 await request('step-save',{lesson:3,stepId:1,title:'主角创作',kind:'character',task:'创建主角',example:'',examples:[],refs:[]},t)
 await open(3)

@@ -44,7 +44,9 @@
             <button id="reading-mode" type="button" class="quiet" aria-pressed="true">阅读模式</button>
             <button id="recording-mode" type="button" class="quiet" aria-pressed="false">录音模式</button>
           </div>
-          <button id="export-book" class="quiet" type="button">导出绘本</button>
+          <button id="export-book" class="quiet" type="button">导出 PDF</button>
+          <button id="download-audio-book" class="quiet" type="button">下载有声绘本</button>
+          <button id="share-book" class="primary" type="button">分享有声绘本</button>
         </div>
       </div>
       <div class="book-stage">
@@ -69,6 +71,23 @@
       <p id="reader-status" class="notice" role="status"></p>
     </section>
   </main>
+
+  <dialog id="publication-dialog" aria-labelledby="publication-heading">
+    <div class="publication-heading-row"><h2 id="publication-heading">有声绘本</h2><button id="publication-close" class="quiet" type="button" aria-label="关闭">×</button></div>
+    <p id="publication-summary" class="publication-summary"></p>
+    <p id="publication-reason" class="publication-reason" role="status"></p>
+    <p id="publication-online-help" class="publication-help" hidden></p>
+    <p id="publication-offline-help" class="publication-help" hidden>下载一个独立 HTML 文件，包含插画、录音和翻页功能。保存后用浏览器打开即可阅读，不需要联网。文件一旦发给别人便无法远程撤回。</p>
+    <div id="publication-copy-wrap" class="publication-copy-wrap" hidden>
+      <label for="publication-url">当前分享链接</label><input id="publication-url" readonly aria-label="绘本分享链接">
+      <small id="publication-expiry"></small>
+      <div class="publication-actions"><button id="publication-copy" class="quiet" type="button">复制链接</button><a id="publication-preview-link" class="quiet" target="_blank" rel="noopener noreferrer">打开预览</a><button id="publication-revoke" class="quiet publication-revoke" type="button">撤销链接</button></div>
+    </div>
+    <label class="publication-consent"><input type="checkbox" id="publication-consent"><span id="publication-label"></span></label>
+    <button id="publication-confirm" class="primary" type="button" disabled>确认</button>
+    <p id="publication-message" class="notice" role="status"></p>
+  </dialog>
+
   <section id="print-book" aria-label="绘本打印内容" hidden></section>
   <audio id="narration" preload="auto"></audio>
   <!-- Paper sound excerpt: Cori Samuel, Old book.ogg, public domain. https://commons.wikimedia.org/wiki/File:Old_book.ogg -->

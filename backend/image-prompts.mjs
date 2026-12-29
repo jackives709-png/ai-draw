@@ -6,9 +6,9 @@ export const rolePriorityDirection='人物与内容优先级：学生本页画�
 export const heroReferenceLabel=description=>'学生已选定的主角三视图（身份与外形最高优先级；以此为准，不得将主角替换成其他动物。严格保留物种、耳朵、尾巴、脸型、身材比例、颜色和配饰；学生明确换装时只替换指定衣服）'+(description?'；学生主角原始设定：'+description:'')
 export const bookBodyFontReferenceLabel='内页唯一字体字形参考（仅参考字形：圆润、清晰、工整的中文手写印刷体，笔画粗细均匀，笔端自然圆滑，字面疏朗，深棕墨色。必须按此字形气质绘制本页所有故事文字；参考图的示例文字仅用于观察字形，绝不复制示例原文、背景、行长、摆放位置或裁切比例。本页故事原文与字号、位置规范优先。）'
 const formats={square:['1:1','1024x1024'],a4portrait:['210:297','1024x1536'],a4landscape:['297:210','1536x1024'],landscape43:['4:3','1536x1024'],landscape169:['16:9','1536x1024']}
-export function bookImageRequest({format,page,backCover,title,text,prompt,guidance,style=''}){
+export function bookImageRequest({format,page,backCover,title,text,prompt,guidance,style='',author=''}){
  const [ratio,size]=formats[format]||formats.square
- const words=page===0?[title,text].filter(Boolean).join('\n'):text
+ const words=page===0?[title,text,author?'作者：'+author:''].filter(Boolean).join('\n'):text
  const copy=words.trim()
  const isCover=page===0,isBack=page===backCover
  const direction='原创儿童绘本'+(isCover?'封面':isBack?'封底':'正文单页')+'，完整满版图文一体成品，画面铺满四边，不要外加白边、卡片边框、独立文字底板。保持参考角色一致。目标书页比例 '+ratio+'；文字与关键人物、动作留有充足的裁切安全边距，环境自然延伸至画面边缘。'

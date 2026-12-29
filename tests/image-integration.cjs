@@ -9,7 +9,7 @@ child.stderr.pipe(process.stderr)
  const call=async(portal,action,data={},key='')=>{const r=await fetch(base+portal+'/'+action,{method:'POST',headers:{Authorization:'Bearer '+key},body:JSON.stringify(data)});const j=await r.json();assert.ok(!j.error,j.error);return j}
  const teacher={login:'teacher',password:'test-only-123'},student={login:'student',password:'test-only-456',name:'测试'}
  const tk=(await call('teacher','setup',teacher)).key
- await call('teacher','create',student,tk)
+ await call('teacher','create',student,tk);require('./legacy-book-fixture.cjs')(dir,student.login)
  const k=(await call('student','login',student)).key
  await call('teacher','quota',{id:1,total:10},tk)
  async function open(lesson){await call('teacher','lesson',{lesson},tk);await call('teacher','classroom-control',{practiceOpen:true},tk)}

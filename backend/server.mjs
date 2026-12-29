@@ -1,4 +1,5 @@
 import {createServer} from 'node:http'
+import {renderSharedBook} from './shared-book.mjs'
 import {readFileSync,existsSync,mkdirSync,writeFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {randomBytes,randomInt,scryptSync,timingSafeEqual,createHash} from 'node:crypto'
@@ -63,7 +64,44 @@ const backCover=11,defaultInnerPages=10,maxInnerPages=1000,maxClassBookPages=24
 const bookFormats={square:[1,1],a4portrait:[210,297],a4landscape:[297,210],landscape43:[4,3],landscape169:[16,9]}
 const normalizedBookFormat=value=>Object.hasOwn(bookFormats,value)?value:'square'
 const blankPage=()=>({text:'',pic:'',prompt:''})
-const fresh=(id,name)=>({id,name,title:'我的第一本书',hero:'',ref:'',page:0,used:0,help:false,history:[],innerPages:6,bodyOrder:[1,2,3,4,5,6],pages:Array.from({length:defaultInnerPages+2},blankPage)})
+const fixedStoryPages=11
+const fixedBook=s=>s.bookSchema===16
+const specialKinds=['endpaper','title','dedication','back']
+const fresh=(id,name)=>{
+ const s={id,name,title:'我的第一本书',hero:'',ref:'',page:0,used:0,help:false,history:[],innerPages:6,bodyOrder:[1,2,3,4,5,6],pages:Array.from({length:defaultInnerPages+2},blankPage)}
+ return id>0?initializeFixedBook(s):s
+}
+// Stable body IDs retain the historical back cover ID (11); append the special page IDs.
+function initializeFixedBook(s){
+ s.bookSchema=16;s.storyIdea='';s.innerPages=fixedStoryPages
+ s.bodyOrder=Array.from({length:fixedStoryPages},(_,i)=>bodyPageId(i+1))
+ while(s.pages.length<=Math.max(...s.bodyOrder))s.pages.push(blankPage())
+ const specialPageIds={}
+ for(const k of ['endpaper','title','dedication']){specialPageIds[k]=s.pages.length;s.pages.push(blankPage())}
+ s.specialPageIds=specialPageIds;s.pageKinds={0:'cover',[backCover]:'back'}
+ for(const i of s.bodyOrder){s.pageKinds[i]='inner';s.pages[i].outline={text:'',prompt:'',shot:''};s.pages[i].shot=''}
+ for(const [k,i] of Object.entries(specialPageIds))s.pageKinds[i]=k
+ for(const [i,k] of Object.entries(s.pageKinds)){
+  const p=s.pages[i];p.kind=k
+  if(specialKinds.includes(k)){
+   p.template=k==='endpaper'?{color:'#F7F1DF'}:k==='title'?{penName:s.name,age:'',dream:'',inspiration:''}:k==='dedication'?{message:''}:{synopsis:''}
+   p.templatePics=[];p.templatePic='';p.layout='pure'
+  }
+ }
+ s.archivedPageIds=[];s.lastBookPage=0
+ if(s.page>=0)s.page=0
+ return s
+}
+function blankLegacyBook(s){
+ // Never migrate a manually edited structure, any old book media or submission/recording/share.
+ if(s.id<=0||s.bookSchema!==undefined||s.title!=='我的第一本书'||s.bookStyle||s.storyIdea)return false
+ if(s.innerPages!==6||JSON.stringify(s.bodyOrder)!=='[1,2,3,4,5,6]'||s.pages.length!==defaultInnerPages+2||JSON.stringify(s.archivedPageIds)!=='[7,8,9,10]')return false
+ if(s.pages.some(p=>Object.entries(p).some(([key,value])=>!['text','pic','prompt'].includes(key)||!!value)))return false
+ if(s.history?.some(h=>h.page>=0)||[5,6,7].some(i=>s.lessonSubmissions?.[i])||Object.values(s.stepWork||{}).some(w=>w?.submitted?.book))return false
+ if(db.prepare('SELECT 1 FROM page_recordings WHERE student_id=? LIMIT 1').get(s.id))return false
+ if(db.prepare('SELECT 1 FROM shared_books WHERE student_id=? LIMIT 1').get(s.id))return false
+ return true
+}
 // Preview sessions are ephemeral; formal sessions persist only a token hash.
 const sessions=new Map(), attempts=new Map(), passwordAttempts=new Map()
 db.exec('CREATE TABLE IF NOT EXISTS auth_sessions(token_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL,portal TEXT NOT NULL,expires INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions(user_id); CREATE INDEX IF NOT EXISTS auth_sessions_expiry ON auth_sessions(expires)')
@@ -153,6 +191,7 @@ function read(id){
  s.innerPages=s.bodyOrder.length
  s.lastBookPage??=s.page>=0?s.page:1
  for(const page of s.pages)page.prompt??=''
+ if(blankLegacyBook(s)){initializeFixedBook(s);save(s)}
  return s
 }
 const save=s=>db.prepare('UPDATE users SET state=? WHERE id=?').run(JSON.stringify(s),s.id)
@@ -174,6 +213,13 @@ db.exec(`CREATE TABLE IF NOT EXISTS teacher_feedback(
  at INTEGER NOT NULL,
  PRIMARY KEY(student_id,class_id,lesson,step_id)
 )`)
+// Certificates are independent of autosaved student drafts, and survive login and server restarts.
+db.exec('CREATE TABLE IF NOT EXISTS student_certificates(student_id INTEGER NOT NULL REFERENCES users(id), class_id INTEGER NOT NULL REFERENCES classes(id), name TEXT NOT NULL, issued_at INTEGER NOT NULL, PRIMARY KEY(student_id,class_id))')
+function certificateFor(id){
+ const c=user(id)
+ if(!c||id<=0)return null
+ return db.prepare('SELECT name,issued_at AS issuedAt FROM student_certificates WHERE student_id=? AND class_id=?').get(id,c.class_id)||null
+}
 const quota=id=>db.prepare('SELECT total FROM quotas WHERE id=?').get(id)?.total??100
 // Credentials are configured explicitly via IMAGE_API_KEY or IMAGE_KEY_FILE.
 const key=process.env.IMAGE_API_KEY|| (process.env.IMAGE_KEY_FILE&&existsSync(process.env.IMAGE_KEY_FILE)?readFileSync(process.env.IMAGE_KEY_FILE,'utf8').trim():'')
@@ -203,7 +249,7 @@ const mode=id=>!!(id>0&&key)
 function status(id){
  const s=read(id)
  if(id>0&&bookKinds.includes(activeStep(classroom(user(id).class_id)).kind))for(const i of bodyPageIds(s))inheritBookDescription(s,i)
- return {...s,login:user(id).login,...assignmentStatus(s),pageOrder:[0,...bodyPageIds(s),backCover],bookFormat:normalizedBookFormat(classroom(user(id).class_id)?.book_format),recordedPageIds:db.prepare('SELECT page FROM page_recordings WHERE student_id=?').all(id).map(r=>r.page),quota:quota(id),live:mode(id),pending:busy.get(id)||0,pendingPages:pendingPages(id),pendingSlots:pendingSlots(id),bookJobRevision,styleLocked:!!styleRefBytes,referenceLimit:classImageRefLimit,bodyFontLocked:!!bodyFontRefBytes,bodyReferenceLimit,online:Date.now()-(seen.get(id)||0)<18000}
+ return {...s,certificate:certificateFor(id),login:user(id).login,...assignmentStatus(s),pageOrder:bookPageIds(s),outlineProgress:bookProgress(s,'outline'),bookProgress:bookProgress(s,'book'),bookFormat:normalizedBookFormat(classroom(user(id).class_id)?.book_format),recordedPageIds:db.prepare('SELECT page FROM page_recordings WHERE student_id=?').all(id).map(r=>r.page),quota:quota(id),live:mode(id),pending:busy.get(id)||0,pendingPages:pendingPages(id),pendingSlots:pendingSlots(id),bookJobRevision,styleLocked:!!styleRefBytes,referenceLimit:classImageRefLimit,bodyFontLocked:!!bodyFontRefBytes,bodyReferenceLimit,online:Date.now()-(seen.get(id)||0)<18000}
 }
 const check=(ok,msg='请检查输入')=>{if(!ok)throw Error(msg)}
 const limit=(s,n)=>{check(typeof s==='string'&&s.length<=n);return s}
@@ -228,7 +274,7 @@ function mergeExpected(v,current,fields){
 const bodyPageId=number=>number>=backCover?number+1:number
 const bodyPageIds=s=>s.bodyOrder??Array.from({length:s.innerPages},(_,i)=>bodyPageId(i+1))
 function isBodyPage(s,page){return Number.isSafeInteger(page)&&bodyPageIds(s).includes(page)}
-const isBookPage=(s,page)=>page===0||page===backCover||isBodyPage(s,page)
+const isBookPage=(s,page)=>Number.isSafeInteger(page)&&bookPageIds(s).includes(page)
 const isWorkPage=(s,page)=>page===practicePage||page===-1||isBookPage(s,page)
 function nextBodyPage(s){
  // IDs are never recycled: recording/media references remain bound to their original page.
@@ -243,12 +289,14 @@ function stabilizeBook(s,preferred){
  if(!isWorkPage(s,s.page))s.page=fallback
 }
 function resizeBook(s,count){
+ if(fixedBook(s)){check(count===fixedStoryPages,'16页绘本的11页正文已固定，不能修改页数');return}
  check(Number.isSafeInteger(count)&&count>=0&&count<=maxInnerPages,'请填写 0 到 '+maxInnerPages+' 的整数')
  if(count<s.bodyOrder.length){const removed=s.bodyOrder.splice(count);s.archivedPageIds=[...removed,...s.archivedPageIds]}
  while(s.bodyOrder.length<count)s.bodyOrder.push(s.archivedPageIds.length?s.archivedPageIds.shift():nextBodyPage(s))
  stabilizeBook(s)
 }
 function editBookStructure(s,v){
+ check(!fixedBook(s),'16页绘本的书页结构已固定，不能调整页序')
  const list=s.bodyOrder,op=v.operation
  check(['add','remove','move','restore'].includes(op),'无效的书页操作')
  if(op==='add'||op==='restore'){
@@ -398,20 +446,82 @@ async function generateStep(id,room,v){
 }
 
 const validLayout=x=>['bottom','top','pure','cover'].includes(x)
-const bookPageIds=s=>[0,...bodyPageIds(s),backCover]
+const bookPageIds=s=>fixedBook(s)?[0,s.specialPageIds.endpaper,s.specialPageIds.title,...bodyPageIds(s),s.specialPageIds.dedication,backCover]:[0,...bodyPageIds(s),backCover]
+const pageKind=(s,page)=>fixedBook(s)?s.pageKinds[page]:page===0?'cover':page===backCover?'back':'inner'
+const templatePage=(s,page)=>fixedBook(s)&&specialKinds.includes(pageKind(s,page))
+const validShot=shot=>{check(['','远景','中景','近景'].includes(shot),'请选择远景、中景或近景');return shot}
+function outlineDraft(s,page){
+ const p=s.pages[page]
+ return fixedBook(s)?p.outline??={text:'',prompt:'',shot:''}:p
+}
+function templateText(value,max){const t=limit(value??'',max);check(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]|1[3-9]\d{9}/.test(t),'请勿填写联系方式或无效文字');return t}
+function normalizedTemplate(kind,data,current){
+ check(data&&typeof data==='object'&&!Array.isArray(data),'请输入有效的书页内容')
+ const v={...current,...data}
+ if(kind==='endpaper'){check(typeof v.color==='string'&&/^#[a-fA-F0-9]{6}$/.test(v.color),'请选择正确的主题色');return {color:v.color}}
+ if(kind==='title'){
+  const age=templateText(typeof v.age==='number'?String(v.age):v.age,8)
+  check(!age.trim()||/^([1-9]|1[0-9])岁?$/.test(age.trim()),'年龄可不填，或填写1到19岁')
+  return {penName:templateText(v.penName,24),age,dream:templateText(v.dream,60),inspiration:templateText(v.inspiration,120)}
+ }
+ if(kind==='dedication')return {message:templateText(v.message,160)}
+ return {synopsis:templateText(v.synopsis,160)}
+}
+function ownedTemplatePic(s,path){
+ check(typeof path==='string'&&path.length<=100,'参考图无效')
+ if(!path)return ''
+ if(path.startsWith('/material/')){
+  const row=material(path,s.id,user(s.id).class_id),bytes=Buffer.from(row.bytes),type=mime(bytes);check(type,'模板插画无效')
+  const name=token();writeFileSync(join(dir,s.id+'-'+name),bytes);return '/art/'+name
+ }
+ const bytes=picture(s.id,path);check(!!mime(bytes),'模板插画无效')
+ return path
+}
+function updateTemplatePage(s,v,p){
+ assertExpected(v,p,['template','templatePic','templatePics'])
+ if(v.template!==undefined&&(v.expected===undefined||Object.hasOwn(v.expected,'template')))p.template=normalizedTemplate(p.kind,v.template,p.template)
+ const explicitPics=v.expected===undefined||Object.hasOwn(v.expected,'templatePics')||Object.hasOwn(v.expected,'templatePic')
+ if(explicitPics&&(v.templatePics!==undefined||v.templatePic!==undefined)){
+  const paths=v.templatePics??(v.templatePic?[v.templatePic]:[]),max=p.kind==='title'?2:1
+  check(Array.isArray(paths)&&paths.length<=max&&new Set(paths).size===paths.length,'模板插画数量不正确')
+  p.templatePics=paths.map(path=>ownedTemplatePic(s,path)).filter(Boolean)
+ }
+ p.templatePic=p.templatePics[0]||'';p.pic=p.templatePic;p.rawPic=p.pic
+ p.layout='pure';p.integrated=false
+ p.text=p.kind==='dedication'?p.template.message:p.kind==='back'?p.template.synopsis:''
+ return p
+}
+function fixedPageDone(s,page){
+ const p=s.pages[page],kind=pageKind(s,page)
+ if(kind==='endpaper')return !!p.template?.color
+ if(kind==='title')return !!(p.template?.penName?.trim()&&(p.template?.dream?.trim()||p.template?.inspiration?.trim()))
+ if(kind==='dedication')return !!p.template?.message?.trim()
+ if(kind==='back')return !!p.template?.synopsis?.trim()
+ if(kind==='cover')return !!p.pic
+ return !!(p.pic&&p.text.trim())
+}
 function assertBookContext(room,v){
  check(bookKinds.includes(room.step.kind)&&v.lesson===room.activeLesson&&v.stepId===room.step.id,'只可以编辑当前绘本课堂')
 }
 // Only the modern book workflow inherits text; do not change the legacy /draw semantics.
 function inheritBookDescription(s,page){
  if(!isBodyPage(s,page))return
- const p=s.pages[page];p.promptSource??=(p.prompt.trim()||p.pic||p.results?.length)?'manual':'story'
+ const p=s.pages[page]
+ if(fixedBook(s)){
+  const draft=outlineDraft(s,page)
+  if(!p.bookOwn){p.text=draft.text;p.prompt=draft.prompt;p.shot=draft.shot}
+  return
+ }
+ p.promptSource??=(p.prompt.trim()||p.pic||p.results?.length)?'manual':'story'
  if(p.promptSource==='story')p.prompt=p.text||''
 }
 function bookPageWork(s,room,page){
  check(isBookPage(s,page),'找不到这个书页')
+ if(fixedBook(s)&&room.step.kind==='outline')check(isBodyPage(s,page),'故事分镜只填写11页正文')
  inheritBookDescription(s,page)
  const p=s.pages[page]
+ if(templatePage(s,page))return p
+ if(fixedBook(s))p.shot??=''
  if(room.step.kind==='book'){
   p.refs??=[...room.step.refs]
   p.results??=[]
@@ -424,6 +534,41 @@ function bookPageWork(s,room,page){
 function updateBookPage(s,room,v){
  assertBookContext(room,v)
  const p=bookPageWork(s,room,v.page)
+ if(fixedBook(s)&&room.step.kind==='outline'){
+  const draft=outlineDraft(s,v.page)
+  const merged=mergeExpected(v,draft,['text','prompt','shot'])
+  draft.text=limit(merged.text??draft.text,300)
+  draft.prompt=limit(merged.prompt??draft.prompt,600)
+  draft.shot=validShot(merged.shot??draft.shot)
+  inheritBookDescription(s,v.page);s.page=v.page;s.lastBookPage=v.page
+  return p
+ }
+ if(templatePage(s,v.page)){
+  check(room.step.kind==='book','只能在绘本创作课修改书页模板')
+  updateTemplatePage(s,v,p);s.page=v.page;s.lastBookPage=v.page
+  return p
+ }
+ if(fixedBook(s)&&room.step.kind==='book'){
+  const fields=['text','prompt','refs','useHero','layout','selected','shot']
+  const merged=mergeExpected(v,p,fields)
+  const before={text:p.text,prompt:p.prompt,shot:p.shot||''}
+  p.text=limit(merged.text??p.text,300);p.prompt=limit(merged.prompt??p.prompt,600);p.shot=validShot(merged.shot??p.shot??'')
+  if(isBodyPage(s,v.page)&&fields.slice(0,2).concat('shot').some(f=>p[f]!==before[f]))p.bookOwn=true
+  p.refs=validateRefs(merged.refs??p.refs,s.id,user(s.id).class_id)
+  p.useHero=!!merged.useHero&&!!s.characters[0].ref
+  check(p.refs.length+Number(p.useHero)<=6,'主角和其他参考图合计最多 6 张')
+  const layout=merged.layout??p.layout
+  check(validLayout(layout),'请选择正确的版式')
+  p.layout=v.page===0?'cover':layout==='cover'?'bottom':layout
+  if(merged.selected!==undefined&&merged.selected!==p.selected){
+   const r=p.results.find(x=>x.id===merged.selected)
+   check(r,'请选择这一页的插画')
+   p.selected=r.id;p.pic=r.pic;p.rawPic=r.pic;p.integrated=!!r.integrated
+   if(isBodyPage(s,v.page))p.bookOwn=true
+  }
+  s.page=v.page;s.lastBookPage=v.page
+  return p
+ }
  v=mergeExpected(v,p,room.step.kind==='outline'?['text','prompt']:['text','prompt','refs','useHero','layout','selected'])
  const oldText=p.text,oldPrompt=p.prompt
  p.text=limit(v.text,300)
@@ -448,16 +593,28 @@ function updateBookPage(s,room,v){
  s.page=v.page;s.lastBookPage=v.page
  return p
 }
+function progressPages(s,kind){return kind==='outline'||!fixedBook(s)?bodyPageIds(s):bookPageIds(s)}
+function progressDone(s,id,kind){
+ if(fixedBook(s)){
+  if(kind==='outline'){const p=outlineDraft(s,id);return !!(p.text.trim()&&p.prompt.trim())}
+  return fixedPageDone(s,id)
+ }
+ const p=s.pages[id]
+ return kind==='outline'?!!p.text.trim():!!(p.pic&&(p.text.trim()||p.layout==='pure'))
+}
 function bookProgress(s,kind){
- const pages=bodyPageIds(s)
- const done=pages.filter(id=>kind==='outline'?s.pages[id].text.trim():s.pages[id].pic&&(s.pages[id].text.trim()||s.pages[id].layout==='pure')).length
+ const pages=progressPages(s,kind)
+ const done=pages.filter(id=>progressDone(s,id,kind)).length
  return {done,total:pages.length}
 }
 async function generateBookPage(id,room,v){
  check(room.step.kind==='book'&&room.generationOpen,'老师还没有开放绘本练习')
  check(!busy.has(id)||bookBusy.has(id),'上一项任务还在画，请稍等')
  check(!pendingBookPage(id,v.page),'这一页正在画，请稍等')
- const s=read(id),p=updateBookPage(s,room,v),line=p.prompt.trim(),live=mode(id)
+ const s=read(id)
+ check(!templatePage(s,v.page),'这张书页使用模板排版，不需要生图')
+ const p=updateBookPage(s,room,v),line=p.prompt.trim(),live=mode(id)
+ if(fixedBook(s)&&isBodyPage(s,v.page)){check(p.text.trim(),'请先填写每页的故事文字');p.bookOwn=true}
  check(line,'先写下这一页的画面描述')
  check(!/色情|裸体|血腥|虐杀|自杀|1[3-9]\d{9}/.test(line+'\n'+p.text),'请描述适合小朋友的故事，不要填写联系方式')
  check(!live||v.approved===true,'请确认真实生图')
@@ -472,20 +629,30 @@ async function generateBookPage(id,room,v){
  startBookJob(id,v.page)
  try{
   const images=live?refRows.map(r=>'data:'+r.mime+';base64,'+Buffer.from(r.bytes).toString('base64')):[]
-  const request=bookImageRequest({format:normalizedBookFormat(classroom(user(id).class_id)?.book_format),page:v.page,backCover,title:s.title,text:p.text,prompt:line,guidance,style:s.bookStyle})
+  const generatedAuthor=fixedBook(s)&&v.page===0?(s.pages[s.specialPageIds.title].template.penName.trim()||'小作者'):''
+  const request=bookImageRequest({format:normalizedBookFormat(classroom(user(id).class_id)?.book_format),page:v.page,backCover,title:s.title,text:p.text,prompt:line+(fixedBook(s)&&p.shot?'。景别：'+p.shot:''),guidance,style:s.bookStyle,author:generatedAuthor})
    const pic=live?await draw(id,request.prompt,images,null,request.size):(await sleep(500),sampleArt(curatedDemo.scenes[(Math.max(0,v.page-1)+p.results.length)%curatedDemo.scenes.length],['/break3.png','/preview3.png'][(Math.max(0,v.page-1)+p.results.length)%2]))
-  const latest=read(id),page=latest.pages[v.page],result={id:token(),pic,prompt:line,refs:[...p.refs],useHero:p.useHero,heroRef:p.useHero?s.characters[0].ref:'',live,at:Date.now(),integrated:live,generatedText:p.text,generatedTitle:s.title}
+  const latest=read(id),page=latest.pages[v.page],result={id:token(),pic,prompt:line,refs:[...p.refs],useHero:p.useHero,heroRef:p.useHero?s.characters[0].ref:'',live,at:Date.now(),integrated:live,generatedText:p.text,generatedTitle:s.title,...(fixedBook(s)&&v.page===0?{generatedAuthor}:{})}
   page.results??=[];page.results.unshift(result);page.selected=result.id;page.pic=pic;page.rawPic=pic;page.integrated=result.integrated
   if(live)latest.used++
   save(latest);return 1
  }finally{endBookJob(id,v.page)}
 }
-function bookSnapshot(s){
- return {title:s.title,bookStyle:s.bookStyle||'',bookFormat:normalizedBookFormat(classroom(user(s.id).class_id)?.book_format),innerPages:s.innerPages,pages:bookPageIds(s).map((id,position)=>({
-  id,number:id===0||id===backCover?null:position,kind:id===0?'cover':id===backCover?'back':'inner',
-  text:s.pages[id].text,pic:s.pages[id].pic,
-  integrated:!!s.pages[id].integrated,layout:!s.pages[id].integrated&&(s.pages[id].rawPic||!s.pages[id].pic)?s.pages[id].layout:undefined
- }))}
+function pageSnapshot(s,id,position,outline=false){
+ const p=s.pages[id]
+ if(fixedBook(s)&&outline){
+  const draft=outlineDraft(s,id)
+  return {id,number:position+4,kind:'inner',text:draft.text,prompt:draft.prompt,shot:draft.shot,pic:''}
+ }
+ return {id,number:fixedBook(s)?position+1:id===0||id===backCover?null:position,kind:pageKind(s,id),
+  text:p.text,pic:p.pic,integrated:!!p.integrated,layout:!p.integrated&&(p.rawPic||!p.pic)?p.layout:undefined,
+  ...(fixedBook(s)&&isBodyPage(s,id)?{prompt:p.prompt,shot:p.shot||''}:{}),
+  ...(templatePage(s,id)?{template:structuredClone(p.template),templatePics:[...p.templatePics]}:{})}
+}
+function bookSnapshot(s,kind='book'){
+ const outline=fixedBook(s)&&kind==='outline'
+ return {title:s.title,bookStyle:s.bookStyle||'',bookFormat:normalizedBookFormat(classroom(user(s.id).class_id)?.book_format),innerPages:s.innerPages,...(fixedBook(s)?{bookSchema:16}:{}),...(outline?{storyIdea:s.storyIdea}:{}),
+  pages:(outline?bodyPageIds(s):bookPageIds(s)).map((id,position)=>pageSnapshot(s,id,position,outline))}
 }
 function submissionChanged(s,room){
  const w=s.stepWork[workKey(room.activeLesson,room.step.id)],submitted=w?.submitted
@@ -496,10 +663,10 @@ function submissionChanged(s,room){
  if(bookKinds.includes(room.step.kind)){
   if(!submitted.book)return true
   const projection=b=>({
-   title:b.title,bookStyle:b.bookStyle||'',bookFormat:b.bookFormat||'square',
-   pages:b.pages.map(p=>room.step.kind==='outline'?{id:p.id,text:p.text}:{id:p.id,text:p.text,pic:p.pic||'',layout:p.pic?p.layout||null:null})
+   ...(b.bookSchema===16&&room.step.kind==='outline'?{storyIdea:b.storyIdea||''}:{title:b.title,bookStyle:b.bookStyle||'',bookFormat:b.bookFormat||'square'}),
+   pages:b.pages.map(p=>room.step.kind==='outline'?{id:p.id,text:p.text,...(b.bookSchema===16?{prompt:p.prompt,shot:p.shot}:{} )}:{id:p.id,text:p.text,pic:p.pic||'',layout:p.pic?p.layout||null:null,...(p.template?{template:p.template,templatePics:p.templatePics||[]}:{}),...(b.bookSchema===16&&p.kind==='inner'?{prompt:p.prompt,shot:p.shot}:{} )})
   })
-  return !same(projection(submitted.book),projection(bookSnapshot(s)))
+  return !same(projection(submitted.book),projection(bookSnapshot(s,room.step.kind)))
  }
  // Recent submissions capture exact editing fields independent of the selected image's original prompt.
  const baseline={prompt:w.prompt,refs:w.refs,useHero:!!w.useHero,selected:w.selected||''}
@@ -515,8 +682,8 @@ function assignmentStatus(s){
  if(slots.length){const rows=slots.map(sl=>{const w=s.stepWork[slotKey(room.activeLesson,room.step.id,sl.id)];return {id:sl.id,label:sl.label,done:!!w?.submitted,selected:!!w?.selected,failed:!!w?.lastError,pending:pendingSlots(s.id).includes(slotKey(room.activeLesson,room.step.id,sl.id))}});completion={done:rows.filter(x=>x.done).length,total:rows.length,slots:rows}}
  if([...bookKinds,'read'].includes(room.step.kind)){
   const kind=room.step.kind==='outline'?'outline':'book',progress=bookProgress(s,kind)
-  const missingPages=bodyPageIds(s).filter(id=>kind==='outline'?!s.pages[id].text.trim():!(s.pages[id].pic&&(s.pages[id].text.trim()||s.pages[id].layout==='pure')))
-  const coverDone=!!s.pages[0].pic,backCoverDone=!!s.pages[backCover].pic,final=bookProgress(s,'book')
+  const missingPages=progressPages(s,kind).filter(id=>!progressDone(s,id,kind))
+  const coverDone=!!s.pages[0].pic,backCoverDone=fixedBook(s)?fixedPageDone(s,backCover):!!s.pages[backCover].pic,final=bookProgress(s,'book')
   completion={...progress,missingPages,coverDone,backCoverDone,completeBook:coverDone&&backCoverDone&&final.total>0&&final.done===final.total}
  }
  return {classId,feedback:fb||null,submissionChanged:submissionChanged(s,room),completion}
@@ -575,8 +742,16 @@ function portfolioZip(s){
    add('第'+lesson+'课/'+sl.label,w?.submitted?.pic||r?.pic)
   }
  }
- for(const i of bookPageIds(s)){const p=s.pages[i];add('我的绘本/'+(i===0?'00-封面':i===backCover?'99-封底':String(bodyPageIds(s).indexOf(i)+1).padStart(2,'0')+'-正文'),p.pic)}
- const story=[s.title,'作者：'+s.name,...bodyPageIds(s).map((i,j)=>'第'+(j+1)+'页：'+(s.pages[i].text||''))].join('\r\n')
+ for(const [position,i] of bookPageIds(s).entries()){
+  const p=s.pages[i],kind=pageKind(s,i)
+  const label=fixedBook(s)?String(position+1).padStart(2,'0')+'-'+({cover:'封面',endpaper:'环衬',title:'扉页',inner:'正文',dedication:'寄语',back:'封底'}[kind]):i===0?'00-封面':i===backCover?'99-封底':String(bodyPageIds(s).indexOf(i)+1).padStart(2,'0')+'-正文'
+  add('我的绘本/'+label,p.pic)
+  if(templatePage(s,i)){
+   if(p.templatePics[1])add('我的绘本/'+label+'-配角',p.templatePics[1])
+   entries.push(['我的绘本/'+label+'.txt',Buffer.from(Object.entries(p.template).map(([k,v])=>({color:'主题色',penName:'笔名',age:'年龄',dream:'梦想',inspiration:'创作灵感',message:'寄语',synopsis:'简介'}[k]||k)+'：'+v).join('\r\n'),'utf8')])
+  }
+ }
+ const story=[s.title,'作者：'+(fixedBook(s)?s.pages[s.specialPageIds.title].template.penName:s.name),...bodyPageIds(s).map((i,j)=>'第'+(fixedBook(s)?j+4:j+1)+'页：'+(s.pages[i].text||''))].join('\r\n')
  entries.push(['我的绘本/故事文字.txt',Buffer.from(story,'utf8')],['阅读说明.txt',Buffer.from('小小星球 · 我的创作合集\r\n包含已经选择的角色、表情包、服装、家庭、探险作品以及当前绘本书页。\r\n电子绘本可在阅读端独立打印为PDF。','utf8')])
  const table=Array.from({length:256},(_,n)=>{let c=n;for(let i=0;i<8;i++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);return c>>>0})
  const crc=b=>{let c=0xffffffff;for(const x of b)c=table[(c^x)&255]^(c>>>8);return (c^0xffffffff)>>>0}
@@ -671,10 +846,146 @@ const recordingLimit=12*1024*1024
 function readingBook(id){
  const s=read(id)
  const recordings=new Set(db.prepare('SELECT page FROM page_recordings WHERE student_id=?').all(id).map(row=>row.page))
- return {title:s.title,name:s.name,bookFormat:normalizedBookFormat(classroom(user(id).class_id)?.book_format),pages:[0,...bodyPageIds(s),backCover].map((page,position)=>({
-  page,number:page===0||page===backCover?null:position,text:s.pages[page].text,pic:s.pages[page].pic,integrated:!!s.pages[page].integrated,layout:!s.pages[page].integrated&&(s.pages[page].rawPic||!s.pages[page].pic)?s.pages[page].layout:undefined,recorded:recordings.has(page),kind:page===0?'cover':page===backCover?'back':'inner'
- }))}
+ return {title:s.title,name:fixedBook(s)?s.pages[s.specialPageIds.title].template.penName.trim()||'小作者':s.name,bookFormat:normalizedBookFormat(classroom(user(id).class_id)?.book_format),...(fixedBook(s)?{bookSchema:16}:{}),pages:bookPageIds(s).map((page,position)=>{
+  const {id:ignored,prompt,shot,...snapshot}=pageSnapshot(s,page,position)
+  return {...snapshot,page,recorded:recordings.has(page)}
+ })}
 }
+
+// A book publication is immutable: only explicitly confirmed saved pages and recordings.
+const shareLifetime=30*24*60*60*1000
+const publicationLimit=120*1024*1024
+const configuredShareBase=(()=>{
+ try{
+  const u=new URL(process.env.CLASS_PUBLIC_BASE_URL||'')
+  if(u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==='/'
+     &&!['localhost','127.0.0.1','[::1]'].includes(u.hostname))return u.origin
+ }catch{}
+ return ''
+})()
+db.exec('CREATE TABLE IF NOT EXISTS shared_books(token TEXT PRIMARY KEY, student_id INTEGER NOT NULL UNIQUE REFERENCES users(id), snapshot TEXT NOT NULL, version TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)')
+db.exec('CREATE TABLE IF NOT EXISTS shared_book_assets(token TEXT NOT NULL REFERENCES shared_books(token) ON DELETE CASCADE, page_index INTEGER NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(token,page_index,kind))')
+function removeBookShare(token){
+ db.prepare('DELETE FROM shared_book_assets WHERE token=?').run(token)
+ db.prepare('DELETE FROM shared_books WHERE token=?').run(token)
+}
+function shareFor(id){
+ const row=db.prepare('SELECT token,version,created_at AS createdAt,expires_at AS expiresAt FROM shared_books WHERE student_id=?').get(id)
+ if(!row)return null
+ if(row.expiresAt<=Date.now()){db.exec('BEGIN IMMEDIATE');try{removeBookShare(row.token);db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e};return null}
+ return {path:'/share/'+row.token,version:row.version,createdAt:row.createdAt,expiresAt:row.expiresAt}
+}
+function publicationDraft(id,includeAssets){
+ const book=readingBook(id)
+ const summary={title:book.title,name:book.name,pages:book.pages.length,recorded:book.pages.filter(p=>p.recorded).length,ready:false,version:null,bytes:0,reason:''}
+ const fail=reason=>({summary:{...summary,reason},snapshot:null,assets:[]})
+ if(busy.has(id))return fail('还有图片正在生成，请等待完成后再导出。')
+ const progress=bookProgress(read(id),'book')
+ if(book.pages.length<3||progress.total===0||progress.done!==progress.total||book.pages.some(p=>!p.pic&&!p.template))
+  return fail(book.bookSchema===16?'请先完成整本16页绘本（正文、封面和各书页模板）。':'请先完成封面、正文和封底，保存每页故事文字与插画。')
+ const snapshot={title:book.title,name:book.name,bookFormat:book.bookFormat,...(book.bookSchema===16?{bookSchema:16}:{}),pages:[]},assets=[]
+ const hash=createHash('sha256');hash.update(JSON.stringify(book))
+ let total=0
+ for(const [i,p] of book.pages.entries()){
+  const pictures=p.template?p.templatePics||[]:p.pic?[p.pic]:[]
+  for(const [index,source] of pictures.entries()){
+   let bytes,contentType
+   try{bytes=Buffer.from(picture(id,source));contentType=mime(bytes)}catch{return fail('部分插画无法加载，请回到创作端检查。')}
+   if(!contentType)return fail('部分插画格式无法读取，请重新选择。')
+   total+=bytes.length;if(total>publicationLimit)return fail('绘本超过120MB，请减少大图片或缩短录音后重试。')
+   hash.update(contentType);hash.update(bytes)
+   if(includeAssets)assets.push({i,kind:index===0?'image':'image2',mime:contentType,bytes})
+  }
+  const page={id:p.page,kind:p.kind,...(book.bookSchema===16?{number:p.number}:{}),text:p.text||'',integrated:!!p.integrated||!p.layout,layout:p.layout||'pure',pic:'',audio:'',...(p.template?{template:p.template,templatePics:[]}:{})}
+  const rec=db.prepare('SELECT mime,audio FROM page_recordings WHERE student_id=? AND page=?').get(id,p.page)
+  if(rec){
+   const audio=Buffer.from(rec.audio),audioType=recordingType(audio)
+   if(!audioType||audioType!==rec.mime)return fail('部分录音无法读取，请重新录制或保存。')
+   total+=audio.length;if(total>publicationLimit)return fail('绘本超过120MB，请缩短录音后重试。')
+   hash.update(audioType);hash.update(audio)
+   if(includeAssets)assets.push({i,kind:'audio',mime:audioType,bytes:audio})
+  }
+  snapshot.pages.push(page)
+ }
+ return {summary:{...summary,ready:true,version:hash.digest('hex'),bytes:total},snapshot,assets}
+}
+function publicationInfo(id){
+ return {...publicationDraft(id,false).summary,publicBase:configuredShareBase,share:shareFor(id)}
+}
+function confirmedPublication(id,v){
+ check(v.confirmed===true,'请先确认已获得家长同意，并确认当前保存的绘本和录音可供他人阅读。')
+ const pub=publicationDraft(id,true)
+ check(pub.summary.ready,pub.summary.reason)
+ check(typeof v.version==='string'&&v.version===pub.summary.version,'绘本或录音已更新，请重新检查后再确认。')
+ return pub
+}
+function attachSharedAsset(page,kind,path){
+ if(kind==='audio'){page.audio=path;return}
+ if(kind==='image')page.pic=path
+ if(page.template)page.templatePics[kind==='image2'?1:0]=path
+}
+function makeOfflineBook(id,v){
+ const pub=confirmedPublication(id,v)
+ for(const a of pub.assets)attachSharedAsset(pub.snapshot.pages[a.i],a.kind,'data:'+a.mime+';base64,'+a.bytes.toString('base64'))
+ return renderSharedBook(pub.snapshot)
+}
+function makeBookShare(id,v){
+ const pub=confirmedPublication(id,v)
+ const token=randomBytes(24).toString('hex'),now=Date.now()
+ for(const a of pub.assets)attachSharedAsset(pub.snapshot.pages[a.i],a.kind,'/share/'+token+'/asset/'+a.i+'/'+a.kind)
+ // Build the page before replacing the old share; renderer failures cannot revoke a previous valid link.
+ renderSharedBook(pub.snapshot,{shared:true})
+ db.exec('BEGIN IMMEDIATE')
+ try{
+  const old=db.prepare('SELECT token FROM shared_books WHERE student_id=?').get(id)
+  if(old)removeBookShare(old.token)
+  db.prepare('INSERT INTO shared_books(token,student_id,snapshot,version,created_at,expires_at) VALUES(?,?,?,?,?,?)').run(token,id,JSON.stringify(pub.snapshot),pub.summary.version,now,now+shareLifetime)
+  const insert=db.prepare('INSERT INTO shared_book_assets(token,page_index,kind,mime,bytes) VALUES(?,?,?,?,?)')
+  for(const a of pub.assets)insert.run(token,a.i,a.kind,a.mime,a.bytes)
+  db.exec('COMMIT')
+ }catch(e){db.exec('ROLLBACK');throw e}
+ return {share:shareFor(id),publicBase:configuredShareBase}
+}
+function revokeBookShare(id,v){
+ const row=db.prepare('SELECT token FROM shared_books WHERE student_id=?').get(id)
+ if(row){
+  check(v.path==='/share/'+row.token,'分享链接已更换，请刷新后再撤销。')
+  db.exec('BEGIN IMMEDIATE')
+  try{removeBookShare(row.token);db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}
+ }
+ return {share:null}
+}
+function serveBookShare(req,res,url,send){
+ if(!url.startsWith('/share/'))return false
+ const match=/^\/share\/([a-f0-9]{48})(?:\/asset\/(\d{1,2})\/(image2?|audio))?$/.exec(url)
+ res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive')
+ if(!match||!['GET','HEAD'].includes(req.method)){send({error:'分享链接无效或已撤销'},404);return true}
+ const [,token,index,kind]=match
+ const row=db.prepare('SELECT snapshot FROM shared_books WHERE token=? AND expires_at>?').get(token,Date.now())
+ if(!row){res.statusCode=404;res.setHeader('Content-Type','text/plain; charset=utf-8');res.end('绘本分享链接不存在、已撤销或已过期。');return true}
+ if(index===undefined){
+  const html=renderSharedBook(JSON.parse(row.snapshot),{shared:true})
+  res.setHeader('Content-Security-Policy',"default-src 'none'; img-src 'self' data:; media-src 'self' data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+  res.setHeader('Content-Type','text/html; charset=utf-8')
+  res.setHeader('Content-Length',Buffer.byteLength(html))
+  res.end(req.method==='HEAD'?undefined:html);return true
+ }
+ const asset=db.prepare('SELECT mime,bytes FROM shared_book_assets WHERE token=? AND page_index=? AND kind=?').get(token,Number(index),kind)
+ if(!asset){send({error:'这个分享素材不存在'},404);return true}
+ const bytes=Buffer.from(asset.bytes),size=bytes.length
+ res.setHeader('Content-Type',asset.mime);res.setHeader('Accept-Ranges','bytes')
+ let start=0,end=size-1
+ if(req.headers.range){
+  const r=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range)
+  if(!r||(!r[1]&&!r[2])){res.writeHead(416,{'Content-Range':'bytes */'+size});res.end();return true}
+  if(r[1]){start=Number(r[1]);end=r[2]?Math.min(Number(r[2]),size-1):size-1}
+  else{const suffix=Number(r[2]);start=Math.max(0,size-suffix)}
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>=size||end<start){res.writeHead(416,{'Content-Range':'bytes */'+size});res.end();return true}
+  res.statusCode=206;res.setHeader('Content-Range','bytes '+start+'-'+end+'/'+size)
+ }
+ res.setHeader('Content-Length',end-start+1);res.end(req.method==='HEAD'?undefined:bytes.subarray(start,end+1));return true
+}
+
 function recordingType(b){
  if(b.subarray(0,4).toString('hex')==='1a45dfa3')return 'audio/webm'
  if(b.toString('ascii',0,4)==='OggS')return 'audio/ogg'
@@ -771,6 +1082,7 @@ const server=createServer(async(req,res)=>{
  const send=(obj,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(obj))}
  try{
  const url=new URL(req.url,'http://localhost').pathname
+ if(serveBookShare(req,res,url,send))return
  if(url==='/expo'||url==='/studio'||url==='/curriculum'){res.writeHead(302,{Location:url+'/'});return res.end()}
  if(['/expo/','/studio/','/curriculum/'].includes(url)&&req.method==='GET'){res.setHeader('Content-Type',types.html);return res.end(readFileSync(publicPath(url.slice(1,-1)+'.html')))}
  if(url==='/reader'){res.writeHead(302,{Location:'/reader/'});return res.end()}
@@ -791,7 +1103,7 @@ const server=createServer(async(req,res)=>{
  for await(const chunk of req){raw+=chunk;check(raw.length<(['/upload-material','/studio-reference'].includes(path)?3000000:path==='/step-save'&&teacher?450000:16000),'上传内容过大')}
  v=JSON.parse(raw)
  const local=localRequest(req)
- if(path==='/info')return send({setup:teacher&&!user(-1)&&local,portal,version:23,product:'AI Driver',integration:1,revision:14,styleLocked:!!styleRefBytes,bodyFontLocked:!!bodyFontRefBytes,configured:!!key,localPreview:previewRequest(req)&&!!user(-1)})
+ if(path==='/info')return send({setup:teacher&&!user(-1)&&local,portal,version:23,product:'AI Driver',integration:1,revision:17,styleLocked:!!styleRefBytes,bodyFontLocked:!!bodyFontRefBytes,configured:!!key,localPreview:previewRequest(req)&&!!user(-1)})
  if(path==='/forget-login'&&req.method==='POST'){
   const old=cookieKey(req,portal);if(old)revokeSession(old)
   setSessionCookie(req,res,portal,'',0);return send({})
@@ -876,21 +1188,31 @@ const server=createServer(async(req,res)=>{
  check(Number.isInteger(owner)&&owner>0)
  const b=picture(owner,path);res.setHeader('Content-Type',mime(b));return res.end(b)}
  if(reader){
+  if(path==='/publication-info'&&req.method==='POST')return send(publicationInfo(id))
+  if(path==='/publication-share'&&req.method==='POST')return send(makeBookShare(id,v))
+  if(path==='/publication-revoke'&&req.method==='POST')return send(revokeBookShare(id,v))
+  if(path==='/publication-download'&&req.method==='POST'){
+   const html=makeOfflineBook(id,v)
+   res.setHeader('Content-Type','text/html; charset=utf-8')
+   res.setHeader('Content-Disposition','attachment; filename="picture-book.html"')
+   res.setHeader('Content-Length',Buffer.byteLength(html));return res.end(html)
+  }
   if(path==='/state'&&req.method==='POST')return send(readingBook(id))
   if(path==='/expo'&&req.method==='GET'){
    const classId=user(id).class_id
    const students=db.prepare('SELECT id,state FROM users WHERE class_id=? AND id>0 ORDER BY id').all(classId)
    return send({me:id,name:classroom(classId).name,planets:students.map(({id,state})=>{const {name,title}=JSON.parse(state);return {id,name,title}})})
   }
-  const exhibit=path.match(/^\/expo\/(book|audio|art)\/([0-9]+)(?:\/([0-9]+))?$/)
+  const exhibit=path.match(/^\/expo\/(book|audio|art)\/([0-9]+)(?:\/([0-9]+)(?:\/(1|2))?)?$/)
   if(exhibit&&req.method==='GET'){
-   const [,media,studentId,pageId]=exhibit,owner=user(Number(studentId))
+   const [,media,studentId,pageId,artNumber]=exhibit,owner=user(Number(studentId))
    if(!owner||owner.id<=0||owner.class_id!==user(id).class_id)return send({error:'这个星球不在你的班级里'},404)
    if(media==='book'&&pageId===undefined)return send(readingBook(owner.id))
    const page=Number(pageId),book=read(owner.id)
-   if(pageId===undefined||!isBookPage(book,page))return send({error:'找不到这个书页'},404)
+   if(pageId===undefined||!isBookPage(book,page)||media!=='art'&&artNumber!==undefined)return send({error:'找不到这个书页'},404)
    if(media==='audio')return sendRecording(res,owner.id,page,send)
-   if(media==='art'&&book.pages[page].pic){const b=picture(owner.id,book.pages[page].pic);res.setHeader('Content-Type',mime(b));return res.end(b)}
+   const p=book.pages[page],pic=artNumber==='2'&&templatePage(book,page)?p.templatePics[1]:artNumber==='2'?'':p.pic
+   if(media==='art'&&pic){const b=picture(owner.id,pic);res.setHeader('Content-Type',mime(b));return res.end(b)}
    return send({error:'这一页还没有图片'},404)
   }
   if(!audioPage)return send({error:'此操作不属于绘本阅读页'},404)
@@ -917,6 +1239,18 @@ const server=createServer(async(req,res)=>{
  }
  const classId=v.classId??1
  check(Number.isSafeInteger(classId)&&classroom(classId),'找不到这个班级')
+ if(path==='/issue-certificate'){
+  check(classroom(classId).active_lesson===8,'请先切换到第八课作品发布会')
+  check(Number.isInteger(v.id)&&v.id>0&&user(v.id)?.class_id===classId,'学生不在当前班级')
+  const name=limit(v.name??'',15).trim()
+  check(name&&!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name),'请填写有效笔名（最多15字）')
+  const old=certificateFor(v.id)
+  if(old?.name===name)return send(teacherState(id,classId))
+  check((old?.issuedAt??null)===(v.expectedIssuedAt??null),'奖状已更新，请重新打开后再确认')
+  const issuedAt=Math.max(Date.now(),(old?.issuedAt??0)+1)
+  db.prepare('INSERT INTO student_certificates(student_id,class_id,name,issued_at) VALUES(?,?,?,?) ON CONFLICT(student_id,class_id) DO UPDATE SET name=excluded.name,issued_at=excluded.issued_at').run(v.id,classId,name,issuedAt)
+  return send(teacherState(id,classId))
+ }
  if(path==='/issue-student'){
   const name=limit(v.name??'',15).trim()
   check(name,'请输入学生昵称')
@@ -1027,6 +1361,7 @@ const server=createServer(async(req,res)=>{
  }else check(path==='/state')
  return send(teacherState(id,classId))}
  seen.set(id,Date.now())
+ if(path==='/certificate')return send({certificate:certificateFor(id)})
  if(path==='/portfolio'){
   const bytes=portfolioZip(read(id));res.writeHead(200,{'Content-Type':'application/zip','Content-Length':bytes.length,'Content-Disposition':"attachment; filename=portfolio.zip"});return res.end(bytes)
  }
@@ -1036,13 +1371,14 @@ const server=createServer(async(req,res)=>{
  if(['/studio-save','/studio-book-create','/studio-book-add','/studio-book-page'].includes(path))return send(studioMutate(id,path,v))
  if(path==='/ping'){
   const s=read(id)
-  return send({pending:busy.get(id)||0,pendingPages:pendingPages(id),pendingSlots:pendingSlots(id),bookJobRevision,quota:quota(id),used:s.used,innerPages:s.innerPages,pageOrder:bookPageIds(s),help:s.help,...assignmentStatus(s),...studentClass(id)})
+  return send({certificate:certificateFor(id),pending:busy.get(id)||0,pendingPages:pendingPages(id),pendingSlots:pendingSlots(id),bookJobRevision,quota:quota(id),used:s.used,innerPages:s.innerPages,pageOrder:bookPageIds(s),bodyOrder:bodyPageIds(s),bookSchema:s.bookSchema,outlineProgress:bookProgress(s,'outline'),bookProgress:bookProgress(s,'book'),help:s.help,...assignmentStatus(s),...studentClass(id)})
  }
  const room=studentClass(id)
  if(v.lessonContext!==undefined&&path!=='/state'&&!(path==='/edit'&&v.field==='help'))check(v.lessonContext===room.activeLesson,'课堂已切换，请完成新任务')
  if(path!=='/state'&&!(path==='/edit'&&v.field==='help'))check(room.practiceOpen,'老师还没有开放练习，请先听课')
  if(path==='/draw'){
   check(room.generationOpen,'老师还没有开放生图')
+  check(v.page<0||!fixedBook(read(id)),'请在绘本工作台生成正式书页')
   check((room.activeLesson===2&&v.page===practicePage)||(room.activeLesson===3&&v.page===-1)||(room.activeLesson===6&&isBodyPage(read(id),v.page)),'请使用当前课的生图工作台')
   const count=await generate(id,v);return send({count,...status(id),...studentClass(id)})
  }
@@ -1066,19 +1402,29 @@ const server=createServer(async(req,res)=>{
   if(path==='/book-page-work')updateBookPage(s,room,v)
   if(path==='/book-page-edit')editBookStructure(s,v)
   if(path==='/book-meta'){
-   const meta=mergeExpected(v,s,['title','innerPages','bookStyle'])
-   if(meta.title!==undefined&&(v.expected===undefined||Object.hasOwn(v.expected,'title')))s.title=limit(meta.title,36).trim()||'我的第一本书'
-   if(meta.bookStyle!==undefined&&(v.expected===undefined||Object.hasOwn(v.expected,'bookStyle')))s.bookStyle=limit(meta.bookStyle,150).trim()
+   const meta=mergeExpected(v,s,['title','innerPages','bookStyle','storyIdea'])
+   if(v.storyIdea!==undefined&&(v.expected===undefined||Object.hasOwn(v.expected,'storyIdea'))){check(fixedBook(s)&&room.step.kind==='outline','只可以在故事分镜课修改故事构思');s.storyIdea=templateText(meta.storyIdea,1000)}
+   if(meta.title!==undefined&&(v.expected===undefined||Object.hasOwn(v.expected,'title'))){
+    const title=limit(meta.title,36).trim()||'我的第一本书'
+    check(!fixedBook(s)||room.step.kind==='book'||title===s.title,'第7课绘本创作时再设置书名')
+    s.title=title
+   }
+   if(meta.bookStyle!==undefined&&(v.expected===undefined||Object.hasOwn(v.expected,'bookStyle'))){
+    const style=limit(meta.bookStyle,150).trim()
+    check(!fixedBook(s)||room.step.kind==='book'||style===s.bookStyle,'第7课绘本创作时再设置画风')
+    s.bookStyle=style
+   }
    if(meta.innerPages!==undefined&&(v.expected===undefined||Object.hasOwn(v.expected,'innerPages'))){check(Number.isInteger(meta.innerPages)&&meta.innerPages>=1&&meta.innerPages<=24,'请选择 1 到 24 页正文');resizeBook(s,meta.innerPages)}
   }
   if(path==='/book-submit'){
    const progress=bookProgress(s,room.step.kind)
-   check(progress.total>0&&progress.done===progress.total,room.step.kind==='outline'?'请先完成每页正文的故事文字':'请先完成每页正文的插画和文字，纯图页可不填文字')
+   check(progress.total>0&&progress.done===progress.total,room.step.kind==='outline'?(fixedBook(s)?'请先完成11页分镜的故事文字和画面描述':'请先完成每页正文的故事文字'):(fixedBook(s)?'请先完成全部16页绘本':'请先完成每页正文的插画和文字，纯图页可不填文字'))
    const w=getStepWork(s,room)
-   w.submitted={kind:room.step.kind,prompt:s.title,pic:s.pages[0].pic||bodyPageIds(s).map(i=>s.pages[i].pic).find(Boolean)||'',refs:[],progress,book:bookSnapshot(s),submittedAt:Date.now()}
+   w.submitted={kind:room.step.kind,prompt:s.title,pic:s.pages[0].pic||bodyPageIds(s).map(i=>s.pages[i].pic).find(Boolean)||'',refs:[],progress,book:bookSnapshot(s,room.step.kind),submittedAt:Date.now()}
   }
   save(s)
  }else if(path==='/step-work'||path==='/step-submit'){
+  check(!fixedBook(s)||!bookKinds.includes(room.step.kind),'请在故事分镜或绘本工作台完成本课')
   const sl=slotOf(room.step,v),k=slotKey(room.activeLesson,room.step.id,sl?.id)
   check((!busy.has(id)||slotBusy.has(id))&&!pendingSlots(id).includes(k),'这张作品正在生成，请稍等')
   const work=updateStepWork(s,room,v)
@@ -1103,7 +1449,10 @@ const server=createServer(async(req,res)=>{
   s.page=-1
  }
  else if(field==='help')s.help=!!value
- else if(['name','title'].includes(field))s[field]=limit(value,{name:15,title:36}[field])
+ else if(['name','title'].includes(field)){
+  check(field!=='title'||!fixedBook(s),'请在绘本工作台设置书名')
+  s[field]=limit(value,{name:15,title:36}[field])
+ }
  else if(field==='hero'||field==='characterName'){
   const character=characterById(s,v.characterId??s.characterId)
   if(field==='characterName')character.name=limit(value,24)
@@ -1112,9 +1461,9 @@ const server=createServer(async(req,res)=>{
    if(character.id===1)s.hero=value
   }
  }
- else if(field==='cast'&&page>=0)saveCast(s,page,value)
- else if(field==='text'&&page>=0)s.pages[page].text=limit(value,300)
- else if(field==='prompt'&&page>=0){s.pages[page].prompt=limit(value,300);s.pages[page].promptSource='manual'}
+ else if(field==='cast'&&page>=0){check(!fixedBook(s),'请在绘本工作台选择参考图');saveCast(s,page,value)}
+ else if(field==='text'&&page>=0){check(!fixedBook(s),'请在对应故事分镜或绘本工作台编辑');s.pages[page].text=limit(value,300)}
+ else if(field==='prompt'&&page>=0){check(!fixedBook(s),'请在对应故事分镜或绘本工作台编辑');s.pages[page].prompt=limit(value,300);s.pages[page].promptSource='manual'}
  else if(field==='prompt'&&page===practicePage)s.practice.prompt=limit(value,300)
  else if(field==='lessonDraft'){
   check(validLesson(v.lesson)&&v.lesson===room.activeLesson,'请完成老师正在上的课程')
@@ -1128,7 +1477,7 @@ const server=createServer(async(req,res)=>{
   if(character.id===1)s.ref=value
  }
  else if(page===practicePage)s.practice.pic=value
- else s.pages[page].pic=value
+ else{check(!fixedBook(s),'请在绘本工作台选择插画');s.pages[page].pic=value}
  }else check(false)
  save(s)
  }else if(path==='/resize-book'){
@@ -1142,6 +1491,7 @@ const server=createServer(async(req,res)=>{
   save(s)
  }else if(path==='/submit-lesson'){
   check(v.lesson===room.activeLesson,'请提交当前课堂任务')
+  check(!fixedBook(s)||!bookKinds.includes(room.step.kind),'请在故事分镜或绘本工作台提交')
   submitLesson(s,v.lesson,v.page,v.characterId)
   save(s)
  }else check(path==='/state')

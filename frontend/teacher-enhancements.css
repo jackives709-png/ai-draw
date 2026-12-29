@@ -75,3 +75,25 @@ dialog[data-kind="publication-stage"][open]{display:grid;grid-template-rows:auto
 .teacher-art-stage{position:relative}.teacher-art-stage img{position:absolute;inset:0}.teacher-book-art-trigger .page-visual{margin:auto}.board-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 
 :root:fullscreen dialog.teacher-art-viewer{width:100vw;height:100dvh;max-height:none;border-radius:0}
+
+/* Compact award action next to each nickname; book progress remains independently visible. */
+.publication-card-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:5px;min-width:0}
+.publication-card-actions .publication-award-button{border:1px solid #e4ce95;background:#fff8df;color:#945b17;border-radius:7px;font-size:12px;font-weight:700;padding:5px 7px;white-space:nowrap;min-height:28px;box-shadow:none}
+.publication-card-actions .award-issued{border-color:#b6d6c7;background:#e9f5ed;color:#26764c}
+.publication-card-actions .student-state{font-size:11px;padding:4px 7px}
+dialog[data-kind="publication-award"]{width:min(94vw,830px);overflow:auto}
+.certificate-award-form{border-top:1px solid #dce5ed;padding-top:8px}
+.certificate-award-form label{font-weight:600;color:#315d83;font-size:14px}
+.certificate-award-form input{display:block;max-width:360px;margin:5px 0 10px}
+.certificate-award-actions{display:flex;flex-wrap:wrap;align-items:center;gap:9px}
+.certificate-state{font-size:14px;font-weight:700;color:#9a681a;margin-right:auto}
+.certificate-state.issued{color:#287654}
+#certificate-award-error{display:block;margin-top:7px;color:#52708a}
+
+.publication-grid .review-card>.between{align-items:flex-start}.publication-grid .review-card>.between>strong{min-width:0;flex:1;overflow-wrap:anywhere}
+
+/* Publication: standard 16-page books show a natural spread on desktop. */
+.publication-page.publication-spread{display:flex;justify-content:center;align-items:center;gap:2px}
+.publication-page.publication-spread .page-visual{width:min(calc(50cqw - 1px),calc(100cqh * var(--page-ratio,1)));max-width:none;flex:none}
+.publication-page.publication-spread .page-visual:first-child{border-top-right-radius:0;border-bottom-right-radius:0}
+.publication-page.publication-spread .page-visual:last-child{border-top-left-radius:0;border-bottom-left-radius:0}

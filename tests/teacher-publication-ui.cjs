@@ -8,7 +8,7 @@ child.stderr.pipe(process.stderr)
  const base=await new Promise((resolve,reject)=>{child.stdout.once('data',d=>resolve(d.toString().trim()));child.once('exit',code=>reject(Error('Server exited '+code)))})
  const call=async(portal,action,data={},key='')=>{const r=await fetch(base+portal+'/'+action,{method:'POST',headers:{Authorization:'Bearer '+key},body:JSON.stringify(data)});const j=await r.json();assert.ok(!j.error,j.error);return j}
  const tk=(await call('teacher','setup',{login:'teacher',password:'test-only-123'})).key
- await call('teacher','create',{login:'student',password:'test-only-456',name:'小作者甲'},tk)
+ await call('teacher','create',{login:'student',password:'test-only-456',name:'小作者甲'},tk);require('./legacy-book-fixture.cjs')(dir,'student')
  await call('teacher','create',{login:'student2',password:'test-only-789',name:'小作者乙'},tk)
  const sk=(await call('student','login',{login:'student',password:'test-only-456'})).key
  const T=(a,d={})=>call('teacher',a,d,tk),S=(a,d={})=>call('student',a,d,sk)

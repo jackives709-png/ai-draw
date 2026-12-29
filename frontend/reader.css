@@ -153,3 +153,54 @@ body:has(#reading-pane[data-mode=recording]) .book{--reader-height:min(55vh,600p
 /* Generated text is already part of the single page image. */
 .leaf.integrated-leaf img{object-fit:cover}
 @media print{#print-book .integrated-print .print-art img{object-fit:cover}}
+
+/* Portable audiobook publication, scoped to the existing reading room. */
+.reader-heading-tools .quiet{white-space:nowrap}
+#publication-dialog{width:min(92vw,620px);max-width:none;max-height:90dvh;overflow:auto;border:1px solid #d3e0eb;border-radius:14px;padding:20px;color:var(--planet-ink,#22354b);background:#fff;box-shadow:0 16px 46px #142d4930}
+#publication-dialog::backdrop{background:#18334f55;backdrop-filter:blur(2px)}
+#publication-dialog [hidden]{display:none!important}
+.publication-heading-row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.publication-heading-row h2{font-size:21px;margin:0;color:#244c80}
+.publication-heading-row button{min-width:42px;font-size:21px}
+.publication-summary{font-weight:700;margin:14px 0 4px;overflow-wrap:anywhere}
+.publication-reason,.publication-help{font-size:14px;color:#52677c;line-height:1.65;margin:8px 0}
+.publication-help{padding:10px 12px;background:#f0f5fa;border-radius:8px}
+.publication-copy-wrap{padding:12px;border:1px solid #d9e4ed;border-radius:9px;margin:10px 0}
+.publication-copy-wrap label{font-weight:600;font-size:14px}
+.publication-copy-wrap input{width:100%;padding:9px;border:1px solid #d5e1eb;background:#f7fafd;border-radius:6px;font:inherit;font-size:13px;margin:6px 0}
+.publication-copy-wrap small{display:block;color:#64778c}
+.publication-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.publication-actions a{text-decoration:none;display:inline-flex;align-items:center}
+.publication-actions .publication-revoke{color:#a33a3a}
+.publication-consent{display:flex;align-items:flex-start;gap:9px;line-height:1.6;font-size:14px;margin:14px 0!important}
+.publication-consent input{flex:none;width:19px;height:19px;margin-top:2px}
+#publication-confirm{width:100%;min-height:42px}
+#publication-message{margin-top:10px;line-height:1.6;overflow-wrap:anywhere}
+@media(max-width:720px){#publication-dialog{padding:15px}.reader-heading-tools{flex-wrap:wrap}}
+
+
+/* Fixed 16-page edition: decorative and author pages are genuine book pages, not UI panels. */
+.template-leaf{container-type:inline-size;background:#fff9eb}
+.template-renderer{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;background:#fff9eb;color:#4d4738;padding:6%;gap:3%;text-align:center;font:clamp(10px,3.65cqw,24px)/1.4 KaiTi,STKaiti,"Microsoft YaHei UI",serif;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400}
+.template-renderer.template-endpaper{padding:0;background:var(--template-color,#e5eee2)}
+.template-endpaper .template-pictures{width:100%;height:100%;min-height:0;flex:1}
+.template-endpaper .template-pictures img{object-fit:cover}
+.template-copy{display:flex;flex-direction:column;gap:3px;justify-content:center;align-items:center;min-height:0;width:100%;max-height:95%;overflow:hidden}
+.template-copy .template-heading{font-weight:700;color:#365e73;font-size:clamp(12px,var(--template-heading-fs,6cqw),35px);margin-bottom:2%;line-height:1.25}
+.template-copy .template-field{font-size:clamp(8px,var(--template-fs,3.6cqw),21px);line-height:1.35}
+.template-copy .template-body{font-size:clamp(8px,var(--template-fs,3.6cqw),21px);line-height:1.45;max-width:94%;overflow-wrap:anywhere}
+.template-renderer.with-art:not(.template-endpaper) .template-copy{flex:0 1 auto;max-height:72%}
+.template-pictures{display:grid;grid-template-columns:minmax(0,1fr);width:90%;height:40%;min-height:0;flex:1;gap:8px;max-width:100%;overflow:hidden}
+.template-pictures.pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.template-renderer.template-endpaper .template-pictures{width:100%;height:100%}
+.template-renderer .template-pictures img,.leaf .template-renderer img{position:static;display:block;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain}
+.template-renderer.template-endpaper .template-pictures img{object-fit:cover}
+.template-brand{font:clamp(9px,2.5cqw,16px)/1.25 "Microsoft YaHei UI",sans-serif;color:#687c84;margin-top:1%}
+#reading-pane[data-mode=reading] .fixed-edition .double .leaf.selected::after{border:1px solid #6e8ea266;box-shadow:none}
+@media print{
+ #print-book .print-sheet.print-template{display:block;container-type:inline-size}
+ #print-book .print-sheet .template-renderer{font-size:clamp(11pt,3.6cqw,24pt)}
+ #print-book .print-sheet .template-copy .template-heading{font-size:clamp(12pt,var(--template-heading-fs,6cqw),36pt)}
+ #print-book .print-sheet .template-copy .template-field,#print-book .print-sheet .template-copy .template-body{font-size:clamp(8pt,var(--template-fs,3.6cqw),21pt)}
+ #print-book .print-sheet .template-brand{font-size:clamp(9pt,2.5cqw,16pt)}
+}
